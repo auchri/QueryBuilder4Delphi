@@ -134,7 +134,7 @@ Boolean, floats, Currency, TDateTime, TSQLTimeStamp, TSQLTimeStampOffset,
 GUID, TBcd, TBytes and scalar Variant.
 Unsupported values fail before allocating a query. FireDAC validates that
 ISqlResult.NamedBindings contains exactly :p0 ... :pN for the ordered Bindings,
-then binds Values[I] to p<I> using pbByName. A compiler with another convention
+then binds `Values[I]` to `p<I>` using `pbByName`. A compiler with another convention
 is rejected by FireDAC. Raw '?' placeholders are expanded only outside quoted
 text/identifiers and comments; repeated variables get distinct ordered bindings.
 Placeholder-like text inside a string literal is left intact. The small
@@ -270,9 +270,9 @@ Individual compiler classes also return ICompiler from their Create methods.
 `ParameterPrefix` configures named markers; `TSqlDialect.EngineCode` supplies
 scope codes such as sqlsrv and mysql. Custom scopes can still use strings.
 
-`TValue` carries parameter values. Use TSqlValues.&Of<T> for typed IN arrays,
-TRows/TValues for multiple insert rows, or explicit column/value arrays when
-order matters. Dates should be wrapped with TValue.From<TDateTime>. Object
+`TValue` carries parameter values. Use `TSqlValues.&Of<T>` for typed IN arrays,
+`TRows`/`TValues` for multiple insert rows, or explicit column/value arrays when
+order matters. Dates should be wrapped with `TValue.From<TDateTime>`. Object
 write data is read from RTTI-accessible properties; Column, Key and Ignore
 attributes control column names, key predicates and omitted properties.
 `TQueryDataMapper` and `TQueryMapper` share attribute resolution and validation:
