@@ -15,7 +15,8 @@ These examples target Delphi 12+ on Windows (Win32 and Win64).
 
 ## Getting started
 
-Add `src` to the project search path. The query examples below are complete
+Follow the [installation guide](../README.md#installation) to get the source
+and add `src` to the project search path. The query examples below are complete
 functions that can be placed in a unit's implementation section with these imports:
 
 ```delphi

@@ -21,12 +21,66 @@ supported SELECT queries into fluent Delphi code for four input dialects.
 
 ## Installation
 
-Add `src` to the Delphi search path. The core needs only the Delphi RTL.
-Import `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query` to build
-queries and compile parameterized SQL with ordered bindings.
-FireDAC is required only by the optional provider.
+Delphi compiles the library from source with your project. Building SQL needs
+only the Delphi RTL. You can skip FireDAC and the database connection until
+you want to run a query.
+
+### 1. Get the source
+
+From the folder containing your application's `.dproj` file, clone the release
+into a local dependency folder:
+
+```sh
+git clone --branch v2.0.0 --depth 1 https://github.com/auchri/QueryBuilder4Delphi.git vendor/QueryBuilder4Delphi
+```
+
+Alternatively, download **Source code (zip)** from the
+[v2.0.0 release](https://github.com/auchri/QueryBuilder4Delphi/releases/tag/v2.0.0).
+Extract and rename the versioned folder so that `src` sits directly under
+`vendor/QueryBuilder4Delphi`:
+
+```text
+MyApp/
+  MyApp.dproj
+  MyApp.dpr
+  vendor/
+    QueryBuilder4Delphi/
+      src/
+        QueryBuilder4Delphi.Query.Core.pas
+        QueryBuilder4Delphi.Query.pas
+        ...
+```
+
+### 2. Set the project search path
+
+1. Open your application in Delphi and choose **Project > Options > Building >
+   Delphi Compiler**.
+2. Set **Target** to **All Configurations - All Platforms** to share the path
+   across Debug and Release builds for Win32 and Win64.
+3. In **Search path**, append `vendor\QueryBuilder4Delphi\src` to the existing
+   entries. If you chose a different layout, adjust the path relative to the
+   `.dproj` file.
+4. Save the [project options](https://docwiki.embarcadero.com/RADStudio/Athens/en/Delphi_Compiler)
+   and the project.
+
+### 3. Import the units and build
+
+Add `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query` to the
+existing `uses` clause in the unit that builds your queries. Build the project.
+If Delphi cannot find a unit, check that the search path for the active target
+points to the folder containing the `.pas` files shown above.
+
+Try the [first query](#quick-start-build-sql) without a database, or
+[execute a query with FireDAC](#quick-start-execute-a-query) if you already
+have a connected `TFDConnection`.
 
 ## Quick start: build SQL
+
+Place `ShowBookQuery` in your unit's `implementation` section and call
+`ShowBookQuery;` to print the SQL and the first binding in a console application.
+In a GUI application, replace the `Writeln` calls with code that displays
+`Statement.Sql`, for example `Memo1.Lines.Add(Statement.Sql);` inside a form
+method.
 
 ```delphi
 uses
@@ -146,6 +200,13 @@ conditional filters and pagination options.
 
 ## Quick start: execute a query
 
+For FireDAC, add `FireDAC.Comp.Client` and
+`QueryBuilder4Delphi.Providers.FireDAC` to the imports above. If your open
+connection is named `FDConnection1`, call `PrintBooks(FDConnection1);` from
+the code that owns it. This console example assumes SQL Server and a
+`Books` table with `Id`, `Title` and `IsPublished` columns. Adjust the
+[dialect](#sql-dialects) and column names to match your database.
+
 ```delphi
 uses
   System.SysUtils,
@@ -159,7 +220,6 @@ var
   Executor: IQueryExecutor;
   Rows: IQueryResult;
 begin
-  // The application supplies an already configured, connected connection.
   Executor := TFireDACQueryExecutor.Create(Connection, TSqlDialect.MSSql);
   Rows := TQuery.Create('Books')
     .Select(['Id', 'Title'])
