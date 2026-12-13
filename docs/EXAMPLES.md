@@ -117,7 +117,7 @@ end;
 
 ### IN and BETWEEN
 
-Values remain parameters. For a typed array, pass TSqlValues.&Of<Integer>(Ids) to WhereIn.
+Values remain parameters. For a typed array, pass `TSqlValues.&Of<Integer>(Ids)` to `WhereIn`.
 
 ```delphi
 function RangeFilters: IQuery;

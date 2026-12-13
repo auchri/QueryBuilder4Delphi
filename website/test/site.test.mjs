@@ -4,8 +4,17 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+const files = (await readdir(root, { recursive: true })).filter(file => file.endsWith('.html'));
+
+test('Delphi placeholders and generic arguments are not emitted as HTML tags', async () => {
+  for (const file of files) {
+    const html = await readFile(path.join(root, file), 'utf8');
+    const tags = html.match(/<[A-Z]\w*>/g) ?? [];
+    assert.deepEqual(tags, [], `${file}: wrap Delphi expressions in Markdown backticks`);
+  }
+});
+
 test('built documentation links and anchors resolve under a project subpath', async () => {
-  const files = ['index.html', 'guide.html', 'CHANGELOG.html', 'converter.html', ...(await readdir(path.join(root, 'docs'))).filter(f => f.endsWith('.html')).map(f => `docs/${f}`)];
   for (const file of files) {
     const html = await readFile(path.join(root, file), 'utf8');
     assert.match(html, /<main id="main"/);
