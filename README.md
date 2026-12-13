@@ -21,58 +21,22 @@ supported SELECT queries into fluent Delphi code for four input dialects.
 
 ## Installation
 
-Delphi compiles the library from source with your project. Building SQL needs
-only the Delphi RTL. You can skip FireDAC and the database connection until
-you want to run a query.
-
-### 1. Get the source
-
-From the folder containing your application's `.dproj` file, clone the release
-into a local dependency folder:
+For a Git project with the `.dproj` at the repository root, add the library
+as a submodule and pin the release:
 
 ```sh
-git clone --branch v2.0.0 --depth 1 https://github.com/auchri/QueryBuilder4Delphi.git vendor/QueryBuilder4Delphi
+git submodule add https://github.com/auchri/QueryBuilder4Delphi.git vendor/QueryBuilder4Delphi
+git -C vendor/QueryBuilder4Delphi checkout v2.0.0
+git add .gitmodules vendor/QueryBuilder4Delphi
+git commit -m "Add QueryBuilder4Delphi v2.0.0"
 ```
 
-Alternatively, download **Source code (zip)** from the
-[v2.0.0 release](https://github.com/auchri/QueryBuilder4Delphi/releases/tag/v2.0.0).
-Extract and rename the versioned folder so that `src` sits directly under
-`vendor/QueryBuilder4Delphi`:
+Add `vendor\QueryBuilder4Delphi\src` to the Delphi project search path and
+import `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query`.
+Building SQL requires only the Delphi RTL.
 
-```text
-MyApp/
-  MyApp.dproj
-  MyApp.dpr
-  vendor/
-    QueryBuilder4Delphi/
-      src/
-        QueryBuilder4Delphi.Query.Core.pas
-        QueryBuilder4Delphi.Query.pas
-        ...
-```
-
-### 2. Set the project search path
-
-1. Open your application in Delphi and choose **Project > Options > Building >
-   Delphi Compiler**.
-2. Set **Target** to **All Configurations - All Platforms** to share the path
-   across Debug and Release builds for Win32 and Win64.
-3. In **Search path**, append `vendor\QueryBuilder4Delphi\src` to the existing
-   entries. If you chose a different layout, adjust the path relative to the
-   `.dproj` file.
-4. Save the [project options](https://docwiki.embarcadero.com/RADStudio/Athens/en/Delphi_Compiler)
-   and the project.
-
-### 3. Import the units and build
-
-Add `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query` to the
-existing `uses` clause in the unit that builds your queries. Build the project.
-If Delphi cannot find a unit, check that the search path for the active target
-points to the folder containing the `.pas` files shown above.
-
-Try the [first query](#quick-start-build-sql) without a database, or
-[execute a query with FireDAC](#quick-start-execute-a-query) if you already
-have a connected `TFDConnection`.
+See the [installation guide](docs/INSTALLATION.md) for IDE settings, cloning
+and updating submodules, ZIP downloads and shared checkouts.
 
 ## Quick start: build SQL
 
