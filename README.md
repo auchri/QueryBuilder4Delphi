@@ -21,12 +21,30 @@ supported SELECT queries into fluent Delphi code for four input dialects.
 
 ## Installation
 
-Add `src` to the Delphi search path. The core needs only the Delphi RTL.
-Import `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query` to build
-queries and compile parameterized SQL with ordered bindings.
-FireDAC is required only by the optional provider.
+For a Git project with the `.dproj` at the repository root, add the library
+as a submodule and pin the release:
+
+```sh
+git submodule add https://github.com/auchri/QueryBuilder4Delphi.git vendor/QueryBuilder4Delphi
+git -C vendor/QueryBuilder4Delphi checkout v2.0.0
+git add .gitmodules vendor/QueryBuilder4Delphi
+git commit -m "Add QueryBuilder4Delphi v2.0.0"
+```
+
+Add `vendor\QueryBuilder4Delphi\src` to the Delphi project search path and
+import `QueryBuilder4Delphi.Query.Core` and `QueryBuilder4Delphi.Query`.
+Building SQL requires only the Delphi RTL.
+
+See the [installation guide](docs/INSTALLATION.md) for IDE settings, cloning
+and updating submodules, ZIP downloads and shared checkouts.
 
 ## Quick start: build SQL
+
+Place `ShowBookQuery` in your unit's `implementation` section and call
+`ShowBookQuery;` to print the SQL and the first binding in a console application.
+In a GUI application, replace the `Writeln` calls with code that displays
+`Statement.Sql`, for example `Memo1.Lines.Add(Statement.Sql);` inside a form
+method.
 
 ```delphi
 uses
@@ -146,6 +164,13 @@ conditional filters and pagination options.
 
 ## Quick start: execute a query
 
+For FireDAC, add `FireDAC.Comp.Client` and
+`QueryBuilder4Delphi.Providers.FireDAC` to the imports above. If your open
+connection is named `FDConnection1`, call `PrintBooks(FDConnection1);` from
+the code that owns it. This console example assumes SQL Server and a
+`Books` table with `Id`, `Title` and `IsPublished` columns. Adjust the
+[dialect](#sql-dialects) and column names to match your database.
+
 ```delphi
 uses
   System.SysUtils,
@@ -159,7 +184,6 @@ var
   Executor: IQueryExecutor;
   Rows: IQueryResult;
 begin
-  // The application supplies an already configured, connected connection.
   Executor := TFireDACQueryExecutor.Create(Connection, TSqlDialect.MSSql);
   Rows := TQuery.Create('Books')
     .Select(['Id', 'Title'])

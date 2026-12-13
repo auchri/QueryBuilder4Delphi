@@ -63,6 +63,9 @@ test('navigation has one active page and a keyboard-accessible Advanced group', 
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Home');
   await nav.getByRole('link', { name: 'Getting started', exact: true }).click();
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Getting started');
+  await nav.getByRole('link', { name: 'Installation', exact: true }).click();
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Installation');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Installation');
   await expect(nav.locator('details')).not.toHaveAttribute('open');
   const summary = nav.locator('summary');
   await summary.focus();
