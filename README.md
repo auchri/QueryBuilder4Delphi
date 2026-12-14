@@ -33,6 +33,8 @@ supported SELECT queries into fluent Delphi code for four input dialects.
   even for nested queries.
 - **Reuse a base query.** Use `Clone` to extend it with different filters or
   sort orders without changing the original.
+- **Switch database engines.** Compile the same query for a different dialect
+  without rewriting it. Database-specific features and raw SQL may need changes.
 
 See the [book search example](#fluent-search-with-optional-filters) for a
 query that adapts to the filters a user selects.
