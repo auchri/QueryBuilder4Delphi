@@ -1,6 +1,11 @@
 # QueryBuilder4Delphi
 
-QueryBuilder4Delphi is a fluent SQL query builder for Delphi 12 and later. It supports multiple SQL dialects, parameterized queries, and database-independent query execution through extensible providers.
+QueryBuilder4Delphi is a fluent SQL query builder for Delphi 12 and later.
+Handwritten SQL works well for fixed queries. The builder is most useful when
+queries change at runtime, combine complex conditions or share a common base.
+
+Use the same fluent API for **SQL Server, MySQL, PostgreSQL, SQLite, Oracle
+and Firebird**.
 
 Supported targets: **Windows, Win32 and Win64**. Build SQL without a database,
 or execute it through the optional FireDAC provider or your own provider.
@@ -18,6 +23,21 @@ Version 2 adds fluent object mapping, nullable read/write DTOs and explicit SQL
 NULL policies. `Compile` now returns parameterized SQL and bindings;
 `ToDebugSql` provides the diagnostic preview. The browser-local converter turns
 supported SELECT queries into fluent Delphi code for four input dialects.
+
+## Why QueryBuilder4Delphi?
+
+- **Build queries dynamically.** Add optional filters, joins, nested conditions
+  and pagination without concatenating SQL strings.
+- **Keep conditions and values together.** Write `Where('Id', 42)` once.
+  `Compile` generates parameter names and matching bindings automatically,
+  even for nested queries.
+- **Reuse a base query.** Use `Clone` to extend it with different filters or
+  sort orders without changing the original.
+- **Switch database engines.** Compile the same query for a different dialect
+  without rewriting it. Database-specific features and raw SQL may need changes.
+
+See the [book search example](#fluent-search-with-optional-filters) for a
+query that adapts to the filters a user selects.
 
 ## Installation
 
