@@ -294,6 +294,48 @@ Custom query implementations can derive from TQueryObject and override
 NewQuery/Clone. Low-level clauses and components belong to the query and must
 not be freed by callers. Prefer fluent methods for application code.
 
+### SQL Server table hints
+
+Use `TQuery.Create('Users').WithNoLock` for `FROM [Users] WITH (NOLOCK)`.
+NOLOCK allows dirty reads, including changes that later roll back. For other
+hints, import `QueryBuilder4Delphi.Compilers.SqlServerCompiler` and pass an
+ordered array to `WithHints`. See [examples](EXAMPLES.md#sql-server-table-hints).
+
+Each call replaces the hint list on the current named FROM source.
+`WithHints([])` clears the list. Replacing the source also replaces its hints.
+A raw expression, derived table, missing source or bulk rowset raises
+`EQueryException`. A JOIN has its own table reference and receives no
+implicit hints. Use `Table('Users as u').WithNoLock` or
+`Table('Users as u').WithHints([...])` for its source.
+
+An explicit hint requires a compiler that understands its options. Compiling
+an unscoped SQL Server hint for SQLite raises `EQueryException` before execution.
+Use `ForSqlServer` to keep an unhinted default source for other dialects.
+The callback copies the effective table name and alias into that scope at
+the time of the call. Set the shared source first.
+
+| THint factories | Arguments |
+| --- | --- |
+| NoLock, HoldLock, UpdLock, XLock, RowLock, PagLock, TabLock, TabLockX, NoWait, ReadPast | None |
+| ReadCommitted, ReadCommittedLock, ReadUncommitted, RepeatableRead, Serializable, Snapshot | None |
+| NoExpand, ForceScan, ForceAnnOnly | None |
+| Index | A name, numeric ID, array of names or array of IDs |
+| ForceSeek | None, or an index name or ID and an ordered array of leading key names |
+| SpatialWindowMaxCells | Integer from 1 to 8192 |
+| KeepIdentity, KeepDefaults, IgnoreConstraints, IgnoreTriggers | INSERT target with a direct `TSqlServerTable.Bulk(Path, FormatFile, Alias)` SELECT source |
+
+Pass unquoted index and column names. The compiler emits delimited identifiers
+and adds no bindings for hints. It rejects duplicate hints, conflicting lock
+granularity or isolation groups, incompatible seek/scan options and invalid
+write targets. SQL Server determines whether a hint applies to the actual
+schema, server version, session settings and plan. See the
+[SQL Server table hint reference](https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table).
+
+For compiler extensions, `ITableHint.OptionsFor` constructs an immutable
+`ITableOptions` payload. Override `TCompiler.TableWithOptions` to render it.
+The target query is nil for reads and JOIN sources. Pass unrecognized
+payloads to the inherited method so unsupported options fail explicitly.
+
 ## Compiler classes and extensions
 
 `TCompiler` in `QueryBuilder4Delphi.Compilers.Compiler` contains shared SQL generation.

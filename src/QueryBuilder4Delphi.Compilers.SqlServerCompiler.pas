@@ -7,113 +7,117 @@ uses System.SysUtils, System.Rtti, QueryBuilder4Delphi.Query.Core,
 
 type
   /// <summary>SQL Server table hint with validated, delimited arguments.</summary>
-  THint = record
+  THint = class(TInterfacedObject, ITableHint)
   private
     FKeyword, FArguments: string;
-    class function Token(const Keyword: string; const Arguments: string = ''): THint; static;
+    class function Token(const Keyword: string; const Arguments: string = ''): ITableHint; static;
   public
+    /// <summary>Builds immutable SQL Server options for one table.</summary>
+    /// <param name="Hints">Ordered SQL Server hints.</param>
+    /// <returns>Payload for the SQL Server compiler.</returns>
+    function OptionsFor(const Hints: array of ITableHint): ITableOptions;
     /// <summary>Builds the SQL Server NoExpand table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function NoExpand: THint; static;
+    class function NoExpand: ITableHint; static;
     /// <summary>Builds the SQL Server ForceAnnOnly table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceAnnOnly: THint; static;
+    class function ForceAnnOnly: ITableHint; static;
     /// <summary>Builds the SQL Server ForceScan table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceScan: THint; static;
+    class function ForceScan: ITableHint; static;
     /// <summary>Builds the SQL Server ForceSeek table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceSeek: THint; overload; static;
+    class function ForceSeek: ITableHint; overload; static;
     /// <summary>Builds the SQL Server HoldLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function HoldLock: THint; static;
+    class function HoldLock: ITableHint; static;
     /// <summary>Builds the SQL Server NoLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function NoLock: THint; static;
+    class function NoLock: ITableHint; static;
     /// <summary>Builds the SQL Server NoWait table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function NoWait: THint; static;
+    class function NoWait: ITableHint; static;
     /// <summary>Builds the SQL Server PagLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function PagLock: THint; static;
+    class function PagLock: ITableHint; static;
     /// <summary>Builds the SQL Server ReadCommitted table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ReadCommitted: THint; static;
+    class function ReadCommitted: ITableHint; static;
     /// <summary>Builds the SQL Server ReadCommittedLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ReadCommittedLock: THint; static;
+    class function ReadCommittedLock: ITableHint; static;
     /// <summary>Builds the SQL Server ReadPast table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ReadPast: THint; static;
+    class function ReadPast: ITableHint; static;
     /// <summary>Builds the SQL Server ReadUncommitted table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ReadUncommitted: THint; static;
+    class function ReadUncommitted: ITableHint; static;
     /// <summary>Builds the SQL Server RepeatableRead table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function RepeatableRead: THint; static;
+    class function RepeatableRead: ITableHint; static;
     /// <summary>Builds the SQL Server RowLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function RowLock: THint; static;
+    class function RowLock: ITableHint; static;
     /// <summary>Builds the SQL Server Serializable table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Serializable: THint; static;
+    class function Serializable: ITableHint; static;
     /// <summary>Builds the SQL Server Snapshot table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Snapshot: THint; static;
+    class function Snapshot: ITableHint; static;
     /// <summary>Builds the SQL Server TabLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function TabLock: THint; static;
+    class function TabLock: ITableHint; static;
     /// <summary>Builds the SQL Server TabLockX table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function TabLockX: THint; static;
+    class function TabLockX: ITableHint; static;
     /// <summary>Builds the SQL Server UpdLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function UpdLock: THint; static;
+    class function UpdLock: ITableHint; static;
     /// <summary>Builds the SQL Server XLock table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function XLock: THint; static;
+    class function XLock: ITableHint; static;
     /// <summary>Builds the SQL Server KeepIdentity table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function KeepIdentity: THint; static;
+    class function KeepIdentity: ITableHint; static;
     /// <summary>Builds the SQL Server KeepDefaults table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function KeepDefaults: THint; static;
+    class function KeepDefaults: ITableHint; static;
     /// <summary>Builds the SQL Server IgnoreConstraints table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function IgnoreConstraints: THint; static;
+    class function IgnoreConstraints: ITableHint; static;
     /// <summary>Builds the SQL Server IgnoreTriggers table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function IgnoreTriggers: THint; static;
+    class function IgnoreTriggers: ITableHint; static;
     /// <summary>Builds the SQL Server Index table hint.</summary>
     /// <param name="IndexName">Unquoted index identifier.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Index(const IndexName: string): THint; overload; static;
+    class function Index(const IndexName: string): ITableHint; overload; static;
     /// <summary>Builds the SQL Server Index table hint.</summary>
     /// <param name="Indexes">Index names or numeric IDs in access order.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Index(const Indexes: array of string): THint; overload; static;
+    class function Index(const Indexes: array of string): ITableHint; overload; static;
     /// <summary>Builds the SQL Server ForceSeek table hint.</summary>
     /// <param name="IndexName">Unquoted index identifier.</param>
     /// <param name="Columns">Ordered leading index key names.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceSeek(const IndexName: string; const Columns: array of string): THint; overload; static;
+    class function ForceSeek(const IndexName: string; const Columns: array of string): ITableHint; overload; static;
     /// <summary>Builds the SQL Server Index table hint.</summary>
     /// <param name="IndexId">Numeric index identifier.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Index(IndexId: Integer): THint; overload; static;
+    class function Index(IndexId: Integer): ITableHint; overload; static;
     /// <summary>Builds the SQL Server Index table hint.</summary>
     /// <param name="Indexes">Index names or numeric IDs in access order.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function Index(const Indexes: array of Integer): THint; overload; static;
+    class function Index(const Indexes: array of Integer): ITableHint; overload; static;
     /// <summary>Builds the SQL Server ForceSeek table hint.</summary>
     /// <param name="IndexId">Numeric index identifier.</param>
     /// <param name="Columns">Ordered leading index key names.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceSeek(IndexId: Integer; const Columns: array of string): THint; overload; static;
+    class function ForceSeek(IndexId: Integer; const Columns: array of string): ITableHint; overload; static;
     /// <summary>Builds the SQL Server SpatialWindowMaxCells table hint.</summary>
     /// <param name="Cells">Cell limit from 1 through 8192.</param>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function SpatialWindowMaxCells(Cells: Integer): THint; static;
+    class function SpatialWindowMaxCells(Cells: Integer): ITableHint; static;
   end;
 
   /// <summary>SQL Server table sources for FROM, JOIN and write targets.</summary>
@@ -122,7 +126,7 @@ type
     /// <param name="Table">Qualified table name with optional AS alias.</param>
     /// <param name="Hints">Hints for this reference only.</param>
     /// <returns>A reusable table reference.</returns>
-    class function Create(const Table: string; const Hints: array of THint): TTableReference; static;
+    class function Create(const Table: string; const Hints: array of ITableHint): TTableReference; static;
     /// <summary>Builds an OPENROWSET bulk source using a server-side format file.</summary>
     /// <param name="Path">Data file accessible to SQL Server.</param>
     /// <param name="FormatFile">Server-side format file.</param>
@@ -168,19 +172,24 @@ implementation
 uses System.StrUtils;
 
 type
-  ISqlServerOptions = interface
+  ISqlServerOptions = interface(ITableOptions)
     ['{AAC52728-533D-4280-97BF-9744F1D4939A}']
     function Render(const Name: string): string;
     function IsBulkSource: Boolean;
     procedure Validate(const Operation: string; BulkInsert: Boolean);
   end;
 
+  THintValue = record
+    Keyword, Arguments: string;
+  end;
+
   TSqlServerOptions = class(TInterfacedObject, ISqlServerOptions)
   private
-    FHints: TArray<THint>;
+    FHints: TArray<THintValue>;
     FPath, FFormatFile: string;
   public
     function Render(const Name: string): string;
+    function IsNamedTable: Boolean;
     function IsBulkSource: Boolean;
     procedure Validate(const Operation: string; BulkInsert: Boolean);
   end;
@@ -219,165 +228,166 @@ begin
   end;
 end;
 
-class function THint.Token(const Keyword, Arguments: string): THint;
+class function THint.Token(const Keyword, Arguments: string): ITableHint;
 begin
-  Result.FKeyword := Keyword;
-  Result.FArguments := Arguments;
+  Result := THint.Create;
+  (Result as THint).FKeyword := Keyword;
+  (Result as THint).FArguments := Arguments;
 end;
 
-class function THint.NoExpand: THint;
+class function THint.NoExpand: ITableHint;
 begin
   Result := Token('NOEXPAND');
 end;
 
-class function THint.ForceAnnOnly: THint;
+class function THint.ForceAnnOnly: ITableHint;
 begin
   Result := Token('FORCE_ANN_ONLY');
 end;
 
-class function THint.ForceScan: THint;
+class function THint.ForceScan: ITableHint;
 begin
   Result := Token('FORCESCAN');
 end;
 
-class function THint.ForceSeek: THint;
+class function THint.ForceSeek: ITableHint;
 begin
   Result := Token('FORCESEEK');
 end;
 
-class function THint.HoldLock: THint;
+class function THint.HoldLock: ITableHint;
 begin
   Result := Token('HOLDLOCK');
 end;
 
-class function THint.NoLock: THint;
+class function THint.NoLock: ITableHint;
 begin
   Result := Token('NOLOCK');
 end;
 
-class function THint.NoWait: THint;
+class function THint.NoWait: ITableHint;
 begin
   Result := Token('NOWAIT');
 end;
 
-class function THint.PagLock: THint;
+class function THint.PagLock: ITableHint;
 begin
   Result := Token('PAGLOCK');
 end;
 
-class function THint.ReadCommitted: THint;
+class function THint.ReadCommitted: ITableHint;
 begin
   Result := Token('READCOMMITTED');
 end;
 
-class function THint.ReadCommittedLock: THint;
+class function THint.ReadCommittedLock: ITableHint;
 begin
   Result := Token('READCOMMITTEDLOCK');
 end;
 
-class function THint.ReadPast: THint;
+class function THint.ReadPast: ITableHint;
 begin
   Result := Token('READPAST');
 end;
 
-class function THint.ReadUncommitted: THint;
+class function THint.ReadUncommitted: ITableHint;
 begin
   Result := Token('READUNCOMMITTED');
 end;
 
-class function THint.RepeatableRead: THint;
+class function THint.RepeatableRead: ITableHint;
 begin
   Result := Token('REPEATABLEREAD');
 end;
 
-class function THint.RowLock: THint;
+class function THint.RowLock: ITableHint;
 begin
   Result := Token('ROWLOCK');
 end;
 
-class function THint.Serializable: THint;
+class function THint.Serializable: ITableHint;
 begin
   Result := Token('SERIALIZABLE');
 end;
 
-class function THint.Snapshot: THint;
+class function THint.Snapshot: ITableHint;
 begin
   Result := Token('SNAPSHOT');
 end;
 
-class function THint.TabLock: THint;
+class function THint.TabLock: ITableHint;
 begin
   Result := Token('TABLOCK');
 end;
 
-class function THint.TabLockX: THint;
+class function THint.TabLockX: ITableHint;
 begin
   Result := Token('TABLOCKX');
 end;
 
-class function THint.UpdLock: THint;
+class function THint.UpdLock: ITableHint;
 begin
   Result := Token('UPDLOCK');
 end;
 
-class function THint.XLock: THint;
+class function THint.XLock: ITableHint;
 begin
   Result := Token('XLOCK');
 end;
 
-class function THint.KeepIdentity: THint;
+class function THint.KeepIdentity: ITableHint;
 begin
   Result := Token('KEEPIDENTITY');
 end;
 
-class function THint.KeepDefaults: THint;
+class function THint.KeepDefaults: ITableHint;
 begin
   Result := Token('KEEPDEFAULTS');
 end;
 
-class function THint.IgnoreConstraints: THint;
+class function THint.IgnoreConstraints: ITableHint;
 begin
   Result := Token('IGNORE_CONSTRAINTS');
 end;
 
-class function THint.IgnoreTriggers: THint;
+class function THint.IgnoreTriggers: ITableHint;
 begin
   Result := Token('IGNORE_TRIGGERS');
 end;
 
-class function THint.Index(const IndexName: string): THint;
+class function THint.Index(const IndexName: string): ITableHint;
 begin
   Result := Index([IndexName]);
 end;
 
-class function THint.Index(const Indexes: array of string): THint;
+class function THint.Index(const Indexes: array of string): ITableHint;
 begin
   Result := Token('INDEX', ' (' + IndexList(Indexes) + ')');
 end;
 
-class function THint.ForceSeek(const IndexName: string; const Columns: array of string): THint;
+class function THint.ForceSeek(const IndexName: string; const Columns: array of string): ITableHint;
 begin
   Result := Token('FORCESEEK', ' (' + IndexList([IndexName]) + ' (' +
     IndexList(Columns) + '))');
 end;
 
-class function THint.Index(IndexId: Integer): THint;
+class function THint.Index(IndexId: Integer): ITableHint;
 begin
   Result := Index([IndexId]);
 end;
 
-class function THint.Index(const Indexes: array of Integer): THint;
+class function THint.Index(const Indexes: array of Integer): ITableHint;
 begin
   Result := Token('INDEX', ' (' + IndexList(Indexes) + ')');
 end;
 
-class function THint.ForceSeek(IndexId: Integer; const Columns: array of string): THint;
+class function THint.ForceSeek(IndexId: Integer; const Columns: array of string): ITableHint;
 begin
   Result := Token('FORCESEEK', ' (' + IndexList([IndexId]) + ' (' +
     IndexList(Columns) + '))');
 end;
 
-class function THint.SpatialWindowMaxCells(Cells: Integer): THint;
+class function THint.SpatialWindowMaxCells(Cells: Integer): ITableHint;
 begin
   if (Cells < 1) or (Cells > 8192) then
     raise EQueryException.Create('Expected 1..8192 spatial cells');
@@ -385,19 +395,26 @@ begin
 end;
 
 class function TSqlServerTable.Create(const Table: string;
-  const Hints: array of THint): TTableReference;
+  const Hints: array of ITableHint): TTableReference;
+begin
+  Result := TTableReference.Named(Table).WithHints(Hints);
+end;
+
+function THint.OptionsFor(const Hints: array of ITableHint): ITableOptions;
 var
   Options: TSqlServerOptions;
   I: Integer;
 begin
-  Result := TTableReference.Named(Table);
-  if Length(Hints) = 0 then
-    Exit;
   Options := TSqlServerOptions.Create;
-  Result.Options := Options as ISqlServerOptions;
+  Result := Options as ISqlServerOptions;
   SetLength(Options.FHints, Length(Hints));
   for I := 0 to High(Hints) do
-    Options.FHints[I] := Hints[I];
+  begin
+    if not (Hints[I] is THint) then
+      raise EQueryException.Create('Expected SQL Server table hints');
+    Options.FHints[I].Keyword := (Hints[I] as THint).FKeyword;
+    Options.FHints[I].Arguments := (Hints[I] as THint).FArguments;
+  end;
 end;
 
 class function TSqlServerTable.Bulk(const Path, FormatFile, Alias: string): TTableReference;
@@ -413,6 +430,11 @@ begin
   Options.FFormatFile := FormatFile;
 end;
 
+function TSqlServerOptions.IsNamedTable: Boolean;
+begin
+  Result := not IsBulkSource;
+end;
+
 function TSqlServerOptions.IsBulkSource: Boolean;
 begin
   Result := FPath <> '';
@@ -420,7 +442,7 @@ end;
 
 function TSqlServerOptions.Render(const Name: string): string;
 var
-  Hint: THint;
+  Hint: THintValue;
   Items: string;
 begin
   if IsBulkSource then
@@ -431,7 +453,7 @@ begin
   begin
     if Items <> '' then
       Items := Items + ', ';
-    Items := Items + Hint.FKeyword + Hint.FArguments;
+    Items := Items + Hint.Keyword + Hint.Arguments;
   end;
   Result := Name + ' WITH (' + Items + ')';
 end;
@@ -456,11 +478,11 @@ begin
   HasSeekKeys := False;
   for I := 0 to High(FHints) do
   begin
-    Key := FHints[I].FKeyword;
+    Key := FHints[I].Keyword;
     if Key = '' then
       raise EQueryException.Create('Uninitialized SQL Server table hint');
     for J := 0 to I - 1 do
-      if FHints[J].FKeyword = Key then
+      if FHints[J].Keyword = Key then
         raise EQueryException.Create('Duplicate table hint ' + Key);
     if MatchStr(Key, ['NOLOCK', 'PAGLOCK', 'READCOMMITTEDLOCK', 'ROWLOCK',
       'TABLOCK', 'TABLOCKX']) then
@@ -473,7 +495,7 @@ begin
     if Key = 'INDEX' then
       HasIndex := True;
     if Key = 'FORCESEEK' then
-      HasSeekKeys := FHints[I].FArguments <> '';
+      HasSeekKeys := FHints[I].Arguments <> '';
     if not BulkInsert and MatchStr(Key, ['KEEPIDENTITY', 'KEEPDEFAULTS',
       'IGNORE_CONSTRAINTS', 'IGNORE_TRIGGERS']) then
       raise EQueryException.Create(Key + ' requires INSERT SELECT FROM OPENROWSET(BULK)');

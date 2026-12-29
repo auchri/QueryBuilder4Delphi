@@ -14,6 +14,11 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- SQL Server table hints on named sources, joins and supported write targets
+  via `WithNoLock`, `WithHints` and `Table` ([#38](https://github.com/auchri/QueryBuilder4Delphi/issues/38)).
+  Custom `IQuery` implementations must implement the new methods and table
+  reference overloads. Rebuild consumers after updating.
+
 - Website landing page with an example, highlights, installation steps and a
   link to the converter. The README is now the **Getting started** guide.
 - Converter support for COUNT/SUM/AVG/MIN/MAX (`SelectCount` and so on),

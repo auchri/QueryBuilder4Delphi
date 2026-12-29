@@ -9,12 +9,33 @@ type
   /// <summary>Base exception for query construction, SQL compilation, and provider contract errors.</summary>
   EQueryException = class(Exception);
 {$SCOPEDENUMS ON}
+  /// <summary>Immutable compiler-specific payload for a table reference.</summary>
+  ITableOptions = interface
+    ['{DC90CE51-FD89-4848-93D2-98A85F984B02}']
+    /// <summary>Checks whether the name represents an ordinary table.</summary>
+    /// <returns>False for special sources such as OPENROWSET.</returns>
+    function IsNamedTable: Boolean;
+  end;
+
+  /// <summary>Dialect-specific hint that can assemble a table options payload.</summary>
+  ITableHint = interface
+    ['{938563EC-E8C6-41C5-9D8F-E6B4FF57C582}']
+    /// <summary>Combines hints of the same dialect.</summary>
+    /// <param name="Hints">Complete ordered set including this hint.</param>
+    /// <returns>Immutable table options.</returns>
+    function OptionsFor(const Hints: array of ITableHint): ITableOptions;
+  end;
+
   /// <summary>A table identifier with optional immutable dialect-specific metadata.</summary>
   TTableReference = record
     /// <summary>Qualified name including any explicit AS alias.</summary>
     Name: string;
     /// <summary>Retained dialect payload interpreted by the matching compiler.</summary>
-    Options: IInterface;
+    Options: ITableOptions;
+    /// <summary>Returns a copy with the given hints.</summary>
+    /// <param name="Hints">Ordered hints from one dialect.</param>
+    /// <returns>A new table reference.</returns>
+    function WithHints(const Hints: array of ITableHint): TTableReference;
     /// <summary>Creates a plain table reference.</summary>
     /// <param name="Table">Table identifier with optional AS alias.</param>
     /// <returns>A table without dialect options.</returns>
@@ -531,7 +552,7 @@ type
     /// </summary>
     Component, Engine, Name, Op, Extra, Alias: string;
     /// <summary>Immutable options attached to a table identifier, shared across clones.</summary>
-    TableOptions: IInterface;
+    TableOptions: ITableOptions;
     /// <summary>Discriminator defining how the compiler interprets this node payload.</summary>
     Kind: TClauseKind;
     /// <summary>
@@ -813,6 +834,13 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
+    /// <returns>This query instance.</returns>
+    function WithNoLock: IQuery;
+    /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
+    /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
+    /// <returns>This query instance.</returns>
+    function WithHints(const Hints: array of ITableHint): IQuery;
     /// <summary>Replaces the FROM source in this engine scope with a table identifier.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <returns>This query instance, modified in place.</returns>
@@ -4524,6 +4552,18 @@ constructor ColumnAttribute.Create(const AName: string);
 begin
   inherited Create;
   Name := AName;
+end;
+
+function TTableReference.WithHints(const Hints: array of ITableHint): TTableReference;
+begin
+  if Assigned(Options) and not Options.IsNamedTable then
+    raise EQueryException.Create('WithHints requires a named table');
+  Result := Named(Name);
+  if Length(Hints) = 0 then
+    Exit;
+  if Hints[0] = nil then
+    raise EQueryException.Create('Missing table hint');
+  Result.Options := Hints[0].OptionsFor(Hints);
 end;
 
 class function TTableReference.Named(const Table: string): TTableReference;

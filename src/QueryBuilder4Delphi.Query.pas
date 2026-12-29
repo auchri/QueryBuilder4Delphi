@@ -286,6 +286,13 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
+    /// <returns>This query instance.</returns>
+    function WithNoLock: IQuery;
+    /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
+    /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
+    /// <returns>This query instance.</returns>
+    function WithHints(const Hints: array of ITableHint): IQuery;
     /// <summary>Replaces the FROM source in this engine scope with a table identifier.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <returns>This query instance, modified in place.</returns>
@@ -3744,13 +3751,54 @@ type
       : IQuery; static;
   end;
 
+  /// <summary>Shortcuts for table references used in joins.</summary>
+  TTableReferenceHelper = record helper for TTableReference
+    /// <summary>Applies SQL Server NOLOCK to this table only.</summary>
+    /// <returns>A new table reference.</returns>
+    function WithNoLock: TTableReference;
+  end;
+
+/// <summary>Creates a table reference suitable for joins.</summary>
+/// <param name="Name">Table identifier with optional AS alias.</param>
+/// <returns>A table reference without hints.</returns>
+function Table(const Name: string): TTableReference;
+
 implementation
 
 uses
   System.StrUtils, QueryBuilder4Delphi.Query.Writes,
   QueryBuilder4Delphi.Query.DataMapper,
   QueryBuilder4Delphi.Compilers.Compiler,
-  QueryBuilder4Delphi.Compilers.Factory;
+  QueryBuilder4Delphi.Compilers.Factory,
+  QueryBuilder4Delphi.Compilers.SqlServerCompiler;
+
+function Table(const Name: string): TTableReference;
+begin
+  Result := TTableReference.Named(Name);
+end;
+
+function TTableReferenceHelper.WithNoLock: TTableReference;
+begin
+  Result := WithHints([THint.NoLock]);
+end;
+
+function TQueryObject.WithNoLock: IQuery;
+begin
+  Result := WithHints([THint.NoLock]);
+end;
+
+function TQueryObject.WithHints(const Hints: array of ITableHint): IQuery;
+var
+  Source: TClause;
+  Ref: TTableReference;
+begin
+  Source := GetOne('from', EngineScope);
+  if (Source = nil) or (Source.Kind <> ckIdentifier) then
+    raise EQueryException.Create('WithHints requires a named FROM table');
+  Ref := TTableReference.Named(Source.Name);
+  Ref.Options := Source.TableOptions;
+  Result := &From(Ref.WithHints(Hints));
+end;
 
 class function TQuery.Create(const Table, Comment: string): IQuery;
 begin
