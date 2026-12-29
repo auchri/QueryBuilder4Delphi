@@ -290,6 +290,8 @@ type
       const Values: array of TValue): string;
     function Resolve(Context: TCompileContext; const Value: TValue): TValue;
     function Column(Context: TCompileContext; Clause: TClause): string; virtual;
+    function WriteTable(Context: TCompileContext; Clause: TClause; Target: IQuery): string;
+    function TableWithOptions(Clause: TClause; Target: IQuery): string; virtual;
     function Table(Context: TCompileContext; Clause: TClause): string; virtual;
     function Conditions(Context: TCompileContext; Query: IQuery;
       const Component: string): string;
@@ -970,10 +972,25 @@ begin
   end;
 end;
 
+function TCompiler.WriteTable(Context: TCompileContext; Clause: TClause;
+  Target: IQuery): string;
+begin
+  if Assigned(Clause.TableOptions) then
+    Exit(TableWithOptions(Clause, Target));
+  Result := Table(Context, Clause);
+end;
+
+function TCompiler.TableWithOptions(Clause: TClause; Target: IQuery): string;
+begin
+  raise EQueryException.Create('Unsupported table options for ' + EngineCode);
+end;
+
 function TCompiler.Table(Context: TCompileContext; Clause: TClause): string;
 begin
   if Clause = nil then
     raise EQueryException.Create('No table set');
+  if Assigned(Clause.TableOptions) then
+    Exit(TableWithOptions(Clause, nil));
   case Clause.Kind of
     ckIdentifier:
       Result := Wrap(Clause.Name);
@@ -1523,7 +1540,7 @@ begin
   // SET bindings precede the raw FROM/JOIN bindings in this form.
   Sets := CompileUpdateAssignments(Context, UpdateClause);
   Result := 'UPDATE ' + Target + ' SET ' + Sets + ' FROM ' +
-    Table(Context, FromClause) + CompileJoins(Context, Query);
+    WriteTable(Context, FromClause, Query) + CompileJoins(Context, Query);
 end;
 
 function TCompiler.CompileWrite(Context: TCompileContext;
@@ -1543,7 +1560,7 @@ begin
       (EngineCode + ' does not support writes with JOIN clauses');
   if Query.Method = 'insert' then
   begin
-    TableSql := Table(Context, F);
+    TableSql := WriteTable(Context, F, Query);
     Inserts := Query.GetComponents('insert', EngineCode);
     if Length(Inserts) = 0 then
       raise EQueryException.Create('No insert data');
@@ -1561,7 +1578,7 @@ begin
   end;
   if Query.Method = 'delete' then
   begin
-    TableSql := Table(Context, F);
+    TableSql := WriteTable(Context, F, Query);
     if HasJoins then
       Result := 'DELETE ' + JoinTarget(F) + ' FROM ' + TableSql +
         CompileJoins(Context, Query)
@@ -1577,7 +1594,7 @@ begin
       Result := CompileJoinedUpdate(Context, Query, F, C)
     else
     begin
-      TableSql := Table(Context, F);
+      TableSql := WriteTable(Context, F, Query);
       Result := 'UPDATE ' + TableSql + ' SET ' + CompileUpdateAssignments
         (Context, C);
     end;
