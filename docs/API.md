@@ -294,6 +294,30 @@ Custom query implementations can derive from TQueryObject and override
 NewQuery/Clone. Low-level clauses and components belong to the query and must
 not be freed by callers. Prefer fluent methods for application code.
 
+### Portable table hints
+
+Use `ForHints([...])` on a query or a `Table(...)` reference when the same
+source needs different hints on SQL Server, MySQL and SQLite. It replaces
+the complete list. Each compiler receives only its own hints, in input order.
+Other compilers see a plain table. See [examples](EXAMPLES.md#portable-table-hints).
+
+| Method | Effect on the current named source |
+| --- | --- |
+| `WithHints([...])` | Replace with mandatory hints for a single engine |
+| `AddHint(...)` | Append one compatible mandatory hint |
+| `ForHints([...])` | Replace with alternatives selected by engine |
+| `ClearHints` | Remove mandatory or optional hints |
+
+The optional part is the engine match. On a matching engine, invalid
+combinations and unsupported write targets still raise errors. In particular,
+SQLite still requires an index named by INDEXED BY. Use mandatory hints if
+the caller depends on a specific locking policy.
+
+To switch from optional hints to mandatory ones, call `WithHints` or
+`ClearHints` before using an append shortcut. `ForHints([])` clears the list.
+Use dialect callbacks for different FROM sources, statement-level locks,
+Oracle optimizer hints and Firebird plans.
+
 ### SQL Server table hints
 
 Use `TQuery.Create('Users').WithNoLock` for `FROM [Users] WITH (NOLOCK)`.

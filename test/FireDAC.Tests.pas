@@ -23,6 +23,8 @@ type
     [Test]
     procedure SqliteIndexDirectives;
     [Test]
+    procedure OptionalTableHints;
+    [Test]
     procedure EmptyAndCursorErrors;
     [Test]
     procedure CrudAndRowsAffected;
@@ -181,6 +183,7 @@ uses
   QueryBuilder4Delphi.Providers.FireDAC,
   QueryBuilder4Delphi.Providers.FireDAC.Parameters,
   QueryBuilder4Delphi.Providers.FireDAC.Values,
+  QueryBuilder4Delphi.Compilers.SqlServerCompiler,
   QueryBuilder4Delphi.Compilers.SqliteCompiler, ExecutionExamples,
   MappingExamples, MappingApiExamples, NullableMappingExamples,
   QueryBuilder4Delphi.Nullable,
@@ -591,6 +594,28 @@ function TFireDACExecutionTests.Rows: IQueryResult;
 begin
   Result := TQuery.Create('Books').Select(['Id', 'Title']).OrderBy('Id')
     .Execute(FExecutor);
+end;
+
+procedure TFireDACExecutionTests.OptionalTableHints;
+var
+  Q: IQuery;
+  R: IQueryResult;
+begin
+  FConnection.ExecSQL('CREATE INDEX IX_Title ON Books(Title)');
+  Q := TQuery.Create('Books').ForHints([
+    TSqlServerHint.NoLock, TSqliteHint.IndexedBy('IX_Title')]).Where('Title', 'Alpha');
+  R := Q.Execute(FExecutor);
+  Assert.IsTrue(R.Next);
+  Assert.AreEqual('Alpha', R.GetValue('Title').AsString);
+  R := nil;
+  FConnection.ExecSQL('DROP INDEX IX_Title');
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Execute(FExecutor);
+    end);
+  R := Q.ForHints([TSqlServerHint.NoLock]).Execute(FExecutor);
+  Assert.IsTrue(R.Next);
 end;
 
 procedure TFireDACExecutionTests.SqliteIndexDirectives;

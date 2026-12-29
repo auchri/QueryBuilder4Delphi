@@ -655,6 +655,36 @@ execution returns an IQueryResult with HasResultSet=False and RowsAffected.
 ReturnId-based identity batches are not supported by execution. Joined writes
 are supported only by the SQL Server and MySQL compilers.
 
+### Portable table hints
+
+Import the SQL Server, MySQL and SQLite compiler units for the hint factories.
+With `Q: IQuery`, compile the same query for different engines.
+
+```delphi
+Q := TQuery.Create('Books').ForHints([
+  TSqlServerHint.Index('IX_Title'),
+  TMySqlHint.ForceIndex('IX_Title'),
+  TSqliteHint.IndexedBy('IX_Title')
+]).Where('Title', 'Alpha');
+```
+
+SQL Server emits `WITH (INDEX ([IX_Title]))`, MySQL emits FORCE INDEX and
+SQLite emits INDEXED BY. PostgreSQL, Oracle and Firebird use the ordinary
+table. All six keep the title in the first binding.
+
+Each JOIN has independent options. For example, apply a hint only to the
+joined table on MySQL and SQLite.
+
+```delphi
+Q := TQuery.Create('Books as b').Join(
+  Table('Authors as a').ForHints([
+    TMySqlHint.IgnoreIndex('IX_Name'), TSqliteHint.NotIndexed
+  ]), 'b.AuthorId', 'a.Id');
+```
+
+See [portable table hints](API.md#portable-table-hints) for replacement
+and validation rules.
+
 ### SQL Server table hints
 
 Use `QueryBuilder4Delphi.Query`, `QueryBuilder4Delphi.Query.Core` and

@@ -291,6 +291,7 @@ type
     function Resolve(Context: TCompileContext; const Value: TValue): TValue;
     function Column(Context: TCompileContext; Clause: TClause): string; virtual;
     function WriteTable(Context: TCompileContext; Clause: TClause; Target: IQuery): string;
+    function RenderTableOptions(Clause: TClause; Target: IQuery): string;
     function TableWithOptions(Clause: TClause; Target: IQuery): string; virtual;
     function Table(Context: TCompileContext; Clause: TClause): string; virtual;
     function Conditions(Context: TCompileContext; Query: IQuery;
@@ -1007,8 +1008,28 @@ function TCompiler.WriteTable(Context: TCompileContext; Clause: TClause;
   Target: IQuery): string;
 begin
   if Assigned(Clause.TableOptions) then
-    Exit(TableWithOptions(Clause, Target));
+    Exit(RenderTableOptions(Clause, Target));
   Result := Table(Context, Clause);
+end;
+
+function TCompiler.RenderTableOptions(Clause: TClause; Target: IQuery): string;
+var
+  Options: ITableOptions;
+  Local: TClause;
+begin
+  Options := Clause.OptionsForEngine(EngineCode);
+  if Options = nil then
+    Exit(Wrap(Clause.Name));
+  if Options = Clause.TableOptions then
+    Exit(TableWithOptions(Clause, Target));
+  // Resolve only this occurrence. The original source may be reused by other compilers.
+  Local := Clause.Clone;
+  try
+    Local.TableOptions := Options;
+    Result := TableWithOptions(Local, Target);
+  finally
+    Local.Free;
+  end;
 end;
 
 function TCompiler.TableWithOptions(Clause: TClause; Target: IQuery): string;
@@ -1021,7 +1042,7 @@ begin
   if Clause = nil then
     raise EQueryException.Create('No table set');
   if Assigned(Clause.TableOptions) then
-    Exit(TableWithOptions(Clause, nil));
+    Exit(RenderTableOptions(Clause, nil));
   case Clause.Kind of
     ckIdentifier:
       Result := Wrap(Clause.Name);

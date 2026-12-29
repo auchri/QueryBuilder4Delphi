@@ -60,6 +60,12 @@ type
     [Test]
     procedure AppendAndClearHints;
     [Test]
+    procedure OptionalHintsAcrossCompilers;
+    [Test]
+    procedure OptionalHintsOnJoinsAndWrites;
+    [Test]
+    procedure OptionalHintValidation;
+    [Test]
     procedure VectorSearchHints;
     [Test]
     procedure FactoryRejectsUnsupportedDialect;
@@ -717,6 +723,78 @@ begin
     procedure
     begin
       Q.OrderBy('Other').Compile;
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.OptionalHintsAcrossCompilers;
+var
+  Q: IQuery;
+  R: ISqlResult;
+begin
+  Q := TQuery.Create('Books').ForHints([
+    TSqlServerHint.NoLock, TMySqlHint.UseIndex('IX'), TSqliteHint.IndexedBy('IX'),
+    TMySqlHint.IgnoreIndex('Other'), TSqlServerHint.Index('IX')]);
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK, INDEX ([IX]))', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM `Books` USE INDEX (`IX`) IGNORE INDEX (`Other`)',
+    Q.Compile(TSqlDialect.MySql).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" INDEXED BY "IX"', Q.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('SELECT * FROM "Books"', Q.Compile(TSqlDialect.PostgreSql).Sql);
+  Assert.AreEqual('SELECT * FROM "Books"', Q.Compile(TSqlDialect.Oracle).Sql);
+  Assert.AreEqual('SELECT * FROM "BOOKS"', Q.Compile(TSqlDialect.Firebird).Sql);
+  Assert.AreEqual('SELECT * FROM [Books]', Q.Clone.ClearHints.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books]', Q.Clone.ForHints([]).Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Authors]', Q.Clone.&From('Authors').Compile.Sql);
+  R := Q.Clone.Where('Id', 7).Compile;
+  Assert.IsTrue(R.Sql.Contains('WITH (NOLOCK, INDEX ([IX]))'));
+  Assert.AreEqual<NativeInt>(1, R.Bindings.Count);
+  Assert.AreEqual(7, R.Bindings[0].AsInteger);
+end;
+
+procedure TCompilerClassTests.OptionalHintsOnJoinsAndWrites;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').Join(Table('Authors as a').ForHints([
+    TSqlServerHint.NoLock, TSqliteHint.NotIndexed]), 'a.Id', 'Books.Author');
+  Assert.IsTrue(Q.Compile.Sql.Contains('[Authors] AS [a] WITH (NOLOCK) ON'));
+  Assert.IsTrue(Q.Compile(TSqlDialect.Sqlite).Sql.Contains('"Authors" AS "a" NOT INDEXED ON'));
+  Assert.IsTrue(Q.Compile(TSqlDialect.MySql).Sql.Contains('`Authors` AS `a` ON'));
+  Q := TQuery.Create('Books').ForHints([TSqlServerHint.NoLock, TSqliteHint.NotIndexed]).AsDelete;
+  Assert.AreEqual('DELETE FROM "Books" NOT INDEXED', Q.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('DELETE FROM `Books`', Q.Compile(TSqlDialect.MySql).Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile;
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.OptionalHintValidation;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').ForHints([TSqliteHint.NotIndexed]);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.ForHints([TSqlServerHint.NoLock, TMySqlHint.UseIndex('IX'), TMySqlHint.ForceIndex('IX')]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.ForHints([nil]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.WithNoLock;
+    end, EQueryException);
+  Assert.AreEqual('SELECT * FROM "Books" NOT INDEXED', Q.Compile(TSqlDialect.Sqlite).Sql);
+  Q.ClearHints.WithNoLock;
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile(TSqlDialect.Sqlite);
     end, EQueryException);
 end;
 

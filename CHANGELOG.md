@@ -14,6 +14,10 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `ForHints` selects table hints per compiler for FROM and JOIN sources.
+  Custom `IQuery` implementations must provide `ForHints`. Custom
+  `ITableHint` implementations must expose their target `EngineCode`.
+
 - PostgreSQL row locks, Oracle optimizer hints and Firebird access plans
   and explicit row locks. Custom `IQuery` implementations must add the new
   [statement methods](docs/API.md#statement-directives) and recompile.

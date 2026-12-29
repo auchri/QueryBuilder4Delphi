@@ -49,6 +49,7 @@ type
     FName: string;
   public
     constructor Create(const Name: string);
+    function EngineCode: string;
     function OptionsFor(const Hints: array of ITableHint): ITableOptions;
     function IsNamedTable: Boolean;
     function GetHints: TArray<ITableHint>;
@@ -58,6 +59,11 @@ constructor TIndexDirective.Create(const Name: string);
 begin
   inherited Create;
   FName := Name;
+end;
+
+function TIndexDirective.EngineCode: string;
+begin
+  Result := TSqlDialect.Sqlite.EngineCode;
 end;
 
 function TIndexDirective.OptionsFor(const Hints: array of ITableHint): ITableOptions;
