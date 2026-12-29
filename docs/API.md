@@ -301,8 +301,9 @@ NOLOCK allows dirty reads, including changes that later roll back. For other
 hints, import `QueryBuilder4Delphi.Compilers.SqlServerCompiler` and pass an
 ordered array to `WithHints`. See [examples](EXAMPLES.md#sql-server-table-hints).
 
-Each call replaces the hint list on the current named FROM source.
-`WithHints([])` clears the list. Replacing the source also replaces its hints.
+`WithHints` replaces the list. `AddHint` and `WithNoLock` append to it.
+`ClearHints` and `WithHints([])` clear it. These methods work on the query
+and on `Table(...)` references.
 A raw expression, derived table, missing source or bulk rowset raises
 `EQueryException`. A JOIN has its own table reference and receives no
 implicit hints. Use `Table('Users as u').WithNoLock` or
@@ -311,18 +312,24 @@ implicit hints. Use `Table('Users as u').WithNoLock` or
 An explicit hint requires a compiler that understands its options. Compiling
 an unscoped SQL Server hint for SQLite raises `EQueryException` before execution.
 Use `ForSqlServer` to keep an unhinted default source for other dialects.
-The callback copies the effective table name and alias into that scope at
-the time of the call. Set the shared source first.
+Replacing the shared FROM removes hints inherited from that source in every
+scope. An explicit dialect-specific FROM stays independent.
 
-| THint factories | Arguments |
+| TSqlServerHint factories | Arguments |
 | --- | --- |
 | NoLock, HoldLock, UpdLock, XLock, RowLock, PagLock, TabLock, TabLockX, NoWait, ReadPast | None |
 | ReadCommitted, ReadCommittedLock, ReadUncommitted, RepeatableRead, Serializable, Snapshot | None |
-| NoExpand, ForceScan, ForceAnnOnly | None |
+| NoExpand, ForceScan | None |
 | Index | A name, numeric ID, array of names or array of IDs |
-| ForceSeek | None, or an index name or ID and an ordered array of leading key names |
+| ForceSeek | None, or an index name or positive ID and an ordered array of leading key names |
 | SpatialWindowMaxCells | Integer from 1 to 8192 |
 | KeepIdentity, KeepDefaults, IgnoreConstraints, IgnoreTriggers | INSERT target with a direct `TSqlServerTable.Bulk(Path, FormatFile, Alias)` SELECT source |
+
+Use `TSqlServerTable.VectorSearch('Docs as d', 'Embedding', '@qv', 'cosine', 'r')`
+as the FROM source with `Limit(N)` for FORCE_ANN_ONLY. This specialized source
+emits TOP (N) WITH APPROXIMATE and orders by distance. Supply an existing
+server-side vector variable. The feature requires a compatible service and
+vector index. See [VECTOR_SEARCH](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql).
 
 Pass unquoted index and column names. The compiler emits delimited identifiers
 and adds no bindings for hints. It rejects duplicate hints, conflicting lock

@@ -664,8 +664,8 @@ Use `QueryBuilder4Delphi.Query`, `QueryBuilder4Delphi.Query.Core` and
 Q := TQuery.Create('Users').WithNoLock;
 // SELECT * FROM [Users] WITH (NOLOCK)
 
-Q := TQuery.Create('Jobs').WithHints([THint.UpdLock, THint.ReadPast])
-  .Join(Table('Users').WithHints([THint.Index('IX_Users')]),
+Q := TQuery.Create('Jobs').WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
+  .Join(Table('Users').WithHints([TSqlServerHint.Index('IX_Users')]),
     'Jobs.UserId', 'Users.Id');
 ```
 

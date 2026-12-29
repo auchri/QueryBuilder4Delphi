@@ -19,6 +19,7 @@ type
     FOrFlag, FNot: Boolean;
     FComment, FEngineScope, FQueryAlias, FMethod, FJoinType: string;
     FIsDistinct: Boolean;
+    function ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
     function GetEngineScope: string;
     procedure PutEngineScope(const Value: string);
     function GetQueryAlias: string;
@@ -289,6 +290,13 @@ type
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
+    /// <summary>Appends a hint to the current FROM source without changing other scopes.</summary>
+    /// <param name="Hint">One hint matching the existing dialect.</param>
+    /// <returns>This query instance.</returns>
+    function AddHint(const Hint: ITableHint): IQuery;
+    /// <summary>Clears the current source's table hints in this scope.</summary>
+    /// <returns>This query instance.</returns>
+    function ClearHints: IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -3779,15 +3787,30 @@ end;
 
 function TTableReferenceHelper.WithNoLock: TTableReference;
 begin
-  Result := WithHints([THint.NoLock]);
+  Result := AddHint(TSqlServerHint.NoLock);
 end;
 
 function TQueryObject.WithNoLock: IQuery;
 begin
-  Result := WithHints([THint.NoLock]);
+  Result := AddHint(TSqlServerHint.NoLock);
+end;
+
+function TQueryObject.AddHint(const Hint: ITableHint): IQuery;
+begin
+  Result := ApplyHints([Hint], True);
+end;
+
+function TQueryObject.ClearHints: IQuery;
+begin
+  Result := WithHints([]);
 end;
 
 function TQueryObject.WithHints(const Hints: array of ITableHint): IQuery;
+begin
+  Result := ApplyHints(Hints, False);
+end;
+
+function TQueryObject.ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
 var
   Source: TClause;
   Ref: TTableReference;
@@ -3797,7 +3820,18 @@ begin
     raise EQueryException.Create('WithHints requires a named FROM table');
   Ref := TTableReference.Named(Source.Name);
   Ref.Options := Source.TableOptions;
-  Result := &From(Ref.WithHints(Hints));
+  if Append then
+    Ref := Ref.AddHint(Hints[0])
+  else
+    Ref := Ref.WithHints(Hints);
+  if Source.Engine <> EngineScope then
+  begin
+    Source := Add('from', ckIdentifier);
+    Source.Name := Ref.Name;
+    Source.InheritsSource := True;
+  end;
+  Source.TableOptions := Ref.Options;
+  Result := Self;
 end;
 
 class function TQuery.Create(const Table, Comment: string): IQuery;
@@ -3955,8 +3989,8 @@ var
   I: Integer;
 begin
   for I := FClauses.Count - 1 downto 0 do
-    if (FClauses[I].Component = Component) and (FClauses[I].Engine = Engine)
-    then
+    if (FClauses[I].Component = Component) and
+      ((FClauses[I].Engine = Engine) or ((Engine = '') and FClauses[I].InheritsSource)) then
       FClauses.Delete(I);
 end;
 
@@ -4008,7 +4042,8 @@ begin
     E := EngineScope;
   for I := FClauses.Count - 1 downto 0 do
     if (FClauses[I].Component = Component) and
-      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E)) then
+      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E) or
+      FClauses[I].InheritsSource) then
       FClauses.Delete(I);
   Result := Self;
 end;
