@@ -7,7 +7,7 @@ uses System.SysUtils, System.Rtti, QueryBuilder4Delphi.Query.Core,
 
 type
   /// <summary>SQL Server table hint with validated, delimited arguments.</summary>
-  THint = class(TInterfacedObject, ITableHint)
+  TSqlServerHint = class(TInterfacedObject, ITableHint)
   private
     FKeyword, FArguments: string;
     class function Token(const Keyword: string; const Arguments: string = ''): ITableHint; static;
@@ -19,9 +19,6 @@ type
     /// <summary>Builds the SQL Server NoExpand table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
     class function NoExpand: ITableHint; static;
-    /// <summary>Builds the SQL Server ForceAnnOnly table hint.</summary>
-    /// <returns>A hint for TSqlServerTable.Create.</returns>
-    class function ForceAnnOnly: ITableHint; static;
     /// <summary>Builds the SQL Server ForceScan table hint.</summary>
     /// <returns>A hint for TSqlServerTable.Create.</returns>
     class function ForceScan: ITableHint; static;
@@ -122,6 +119,14 @@ type
 
   /// <summary>SQL Server table sources for FROM, JOIN and write targets.</summary>
   TSqlServerTable = record
+    /// <summary>Creates a VECTOR_SEARCH source with FORCE_ANN_ONLY. Set Limit on the query.</summary>
+    /// <param name="Table">Qualified table with optional AS alias.</param>
+    /// <param name="Column">Indexed vector column.</param>
+    /// <param name="Variable">Existing SQL vector variable including the leading @.</param>
+    /// <param name="Metric">cosine, dot or euclidean.</param>
+    /// <param name="Alias">Alias for the distance result.</param>
+    /// <returns>A SQL Server vector source ordered by distance.</returns>
+    class function VectorSearch(const Table, Column, Variable, Metric, Alias: string): TTableReference; static;
     /// <summary>Associates ordered table hints with a single identifier.</summary>
     /// <param name="Table">Qualified table name with optional AS alias.</param>
     /// <param name="Hints">Hints for this reference only.</param>
@@ -142,6 +147,7 @@ type
   /// </summary>
   TSqlServerCompiler = class(TCompiler)
   protected
+    function Table(Context: TCompileContext; Clause: TClause): string; override;
     function TableWithOptions(Clause: TClause; Target: IQuery): string; override;
 
     constructor CreateInstance; override;
@@ -179,6 +185,14 @@ type
     procedure Validate(const Operation: string; BulkInsert: Boolean);
   end;
 
+  TVectorSource = class(TInterfacedObject, ITableOptions)
+  private
+    FColumn, FVariable, FMetric, FAlias: string;
+  public
+    function IsNamedTable: Boolean;
+    function GetHints: TArray<ITableHint>;
+  end;
+
   THintValue = record
     Keyword, Arguments: string;
   end;
@@ -190,6 +204,7 @@ type
   public
     function Render(const Name: string): string;
     function IsNamedTable: Boolean;
+    function GetHints: TArray<ITableHint>;
     function IsBulkSource: Boolean;
     procedure Validate(const Operation: string; BulkInsert: Boolean);
   end;
@@ -228,166 +243,163 @@ begin
   end;
 end;
 
-class function THint.Token(const Keyword, Arguments: string): ITableHint;
+class function TSqlServerHint.Token(const Keyword, Arguments: string): ITableHint;
 begin
-  Result := THint.Create;
-  (Result as THint).FKeyword := Keyword;
-  (Result as THint).FArguments := Arguments;
+  Result := TSqlServerHint.Create;
+  (Result as TSqlServerHint).FKeyword := Keyword;
+  (Result as TSqlServerHint).FArguments := Arguments;
 end;
 
-class function THint.NoExpand: ITableHint;
+class function TSqlServerHint.NoExpand: ITableHint;
 begin
   Result := Token('NOEXPAND');
 end;
 
-class function THint.ForceAnnOnly: ITableHint;
-begin
-  Result := Token('FORCE_ANN_ONLY');
-end;
-
-class function THint.ForceScan: ITableHint;
+class function TSqlServerHint.ForceScan: ITableHint;
 begin
   Result := Token('FORCESCAN');
 end;
 
-class function THint.ForceSeek: ITableHint;
+class function TSqlServerHint.ForceSeek: ITableHint;
 begin
   Result := Token('FORCESEEK');
 end;
 
-class function THint.HoldLock: ITableHint;
+class function TSqlServerHint.HoldLock: ITableHint;
 begin
   Result := Token('HOLDLOCK');
 end;
 
-class function THint.NoLock: ITableHint;
+class function TSqlServerHint.NoLock: ITableHint;
 begin
   Result := Token('NOLOCK');
 end;
 
-class function THint.NoWait: ITableHint;
+class function TSqlServerHint.NoWait: ITableHint;
 begin
   Result := Token('NOWAIT');
 end;
 
-class function THint.PagLock: ITableHint;
+class function TSqlServerHint.PagLock: ITableHint;
 begin
   Result := Token('PAGLOCK');
 end;
 
-class function THint.ReadCommitted: ITableHint;
+class function TSqlServerHint.ReadCommitted: ITableHint;
 begin
   Result := Token('READCOMMITTED');
 end;
 
-class function THint.ReadCommittedLock: ITableHint;
+class function TSqlServerHint.ReadCommittedLock: ITableHint;
 begin
   Result := Token('READCOMMITTEDLOCK');
 end;
 
-class function THint.ReadPast: ITableHint;
+class function TSqlServerHint.ReadPast: ITableHint;
 begin
   Result := Token('READPAST');
 end;
 
-class function THint.ReadUncommitted: ITableHint;
+class function TSqlServerHint.ReadUncommitted: ITableHint;
 begin
   Result := Token('READUNCOMMITTED');
 end;
 
-class function THint.RepeatableRead: ITableHint;
+class function TSqlServerHint.RepeatableRead: ITableHint;
 begin
   Result := Token('REPEATABLEREAD');
 end;
 
-class function THint.RowLock: ITableHint;
+class function TSqlServerHint.RowLock: ITableHint;
 begin
   Result := Token('ROWLOCK');
 end;
 
-class function THint.Serializable: ITableHint;
+class function TSqlServerHint.Serializable: ITableHint;
 begin
   Result := Token('SERIALIZABLE');
 end;
 
-class function THint.Snapshot: ITableHint;
+class function TSqlServerHint.Snapshot: ITableHint;
 begin
   Result := Token('SNAPSHOT');
 end;
 
-class function THint.TabLock: ITableHint;
+class function TSqlServerHint.TabLock: ITableHint;
 begin
   Result := Token('TABLOCK');
 end;
 
-class function THint.TabLockX: ITableHint;
+class function TSqlServerHint.TabLockX: ITableHint;
 begin
   Result := Token('TABLOCKX');
 end;
 
-class function THint.UpdLock: ITableHint;
+class function TSqlServerHint.UpdLock: ITableHint;
 begin
   Result := Token('UPDLOCK');
 end;
 
-class function THint.XLock: ITableHint;
+class function TSqlServerHint.XLock: ITableHint;
 begin
   Result := Token('XLOCK');
 end;
 
-class function THint.KeepIdentity: ITableHint;
+class function TSqlServerHint.KeepIdentity: ITableHint;
 begin
   Result := Token('KEEPIDENTITY');
 end;
 
-class function THint.KeepDefaults: ITableHint;
+class function TSqlServerHint.KeepDefaults: ITableHint;
 begin
   Result := Token('KEEPDEFAULTS');
 end;
 
-class function THint.IgnoreConstraints: ITableHint;
+class function TSqlServerHint.IgnoreConstraints: ITableHint;
 begin
   Result := Token('IGNORE_CONSTRAINTS');
 end;
 
-class function THint.IgnoreTriggers: ITableHint;
+class function TSqlServerHint.IgnoreTriggers: ITableHint;
 begin
   Result := Token('IGNORE_TRIGGERS');
 end;
 
-class function THint.Index(const IndexName: string): ITableHint;
+class function TSqlServerHint.Index(const IndexName: string): ITableHint;
 begin
   Result := Index([IndexName]);
 end;
 
-class function THint.Index(const Indexes: array of string): ITableHint;
+class function TSqlServerHint.Index(const Indexes: array of string): ITableHint;
 begin
   Result := Token('INDEX', ' (' + IndexList(Indexes) + ')');
 end;
 
-class function THint.ForceSeek(const IndexName: string; const Columns: array of string): ITableHint;
+class function TSqlServerHint.ForceSeek(const IndexName: string; const Columns: array of string): ITableHint;
 begin
   Result := Token('FORCESEEK', ' (' + IndexList([IndexName]) + ' (' +
     IndexList(Columns) + '))');
 end;
 
-class function THint.Index(IndexId: Integer): ITableHint;
+class function TSqlServerHint.Index(IndexId: Integer): ITableHint;
 begin
   Result := Index([IndexId]);
 end;
 
-class function THint.Index(const Indexes: array of Integer): ITableHint;
+class function TSqlServerHint.Index(const Indexes: array of Integer): ITableHint;
 begin
   Result := Token('INDEX', ' (' + IndexList(Indexes) + ')');
 end;
 
-class function THint.ForceSeek(IndexId: Integer; const Columns: array of string): ITableHint;
+class function TSqlServerHint.ForceSeek(IndexId: Integer; const Columns: array of string): ITableHint;
 begin
+  if IndexId = 0 then
+    raise EQueryException.Create('FORCESEEK cannot use heap index ID 0');
   Result := Token('FORCESEEK', ' (' + IndexList([IndexId]) + ' (' +
     IndexList(Columns) + '))');
 end;
 
-class function THint.SpatialWindowMaxCells(Cells: Integer): ITableHint;
+class function TSqlServerHint.SpatialWindowMaxCells(Cells: Integer): ITableHint;
 begin
   if (Cells < 1) or (Cells > 8192) then
     raise EQueryException.Create('Expected 1..8192 spatial cells');
@@ -400,7 +412,7 @@ begin
   Result := TTableReference.Named(Table).WithHints(Hints);
 end;
 
-function THint.OptionsFor(const Hints: array of ITableHint): ITableOptions;
+function TSqlServerHint.OptionsFor(const Hints: array of ITableHint): ITableOptions;
 var
   Options: TSqlServerOptions;
   I: Integer;
@@ -410,11 +422,44 @@ begin
   SetLength(Options.FHints, Length(Hints));
   for I := 0 to High(Hints) do
   begin
-    if not (Hints[I] is THint) then
+    if not (Hints[I] is TSqlServerHint) then
       raise EQueryException.Create('Expected SQL Server table hints');
-    Options.FHints[I].Keyword := (Hints[I] as THint).FKeyword;
-    Options.FHints[I].Arguments := (Hints[I] as THint).FArguments;
+    Options.FHints[I].Keyword := (Hints[I] as TSqlServerHint).FKeyword;
+    Options.FHints[I].Arguments := (Hints[I] as TSqlServerHint).FArguments;
   end;
+end;
+
+function TVectorSource.IsNamedTable: Boolean;
+begin
+  Result := False;
+end;
+
+function TVectorSource.GetHints: TArray<ITableHint>;
+begin
+  Result := nil;
+end;
+
+class function TSqlServerTable.VectorSearch(const Table, Column, Variable, Metric,
+  Alias: string): TTableReference;
+var
+  Options: TVectorSource;
+  I: Integer;
+begin
+  if Table.Trim.IsEmpty or Column.Trim.IsEmpty or Alias.Trim.IsEmpty or
+    (Column = '*') or (Alias = '*') or not MatchText(Metric, ['cosine', 'dot', 'euclidean']) then
+    raise EQueryException.Create('Invalid VECTOR_SEARCH source or metric');
+  if (Length(Variable) < 2) or (Variable[1] <> '@') then
+    raise EQueryException.Create('Expected a vector variable such as @qv');
+  for I := 2 to Length(Variable) do
+    if not CharInSet(Variable[I], ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+      raise EQueryException.Create('Invalid vector variable');
+  Result := TTableReference.Named(Table);
+  Options := TVectorSource.Create;
+  Result.Options := Options;
+  Options.FColumn := Column;
+  Options.FVariable := Variable;
+  Options.FMetric := LowerCase(Metric);
+  Options.FAlias := Alias;
 end;
 
 class function TSqlServerTable.Bulk(const Path, FormatFile, Alias: string): TTableReference;
@@ -428,6 +473,16 @@ begin
   Result.Options := Options as ISqlServerOptions;
   Options.FPath := Path;
   Options.FFormatFile := FormatFile;
+end;
+
+function TSqlServerOptions.GetHints: TArray<ITableHint>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(FHints));
+  for I := 0 to High(FHints) do
+    Result[I] := TSqlServerHint.Token(FHints[I].Keyword, FHints[I].Arguments);
 end;
 
 function TSqlServerOptions.IsNamedTable: Boolean;
@@ -500,7 +555,7 @@ begin
       'IGNORE_CONSTRAINTS', 'IGNORE_TRIGGERS']) then
       raise EQueryException.Create(Key + ' requires INSERT SELECT FROM OPENROWSET(BULK)');
     if (Operation <> 'select') and MatchStr(Key, ['NOLOCK', 'READUNCOMMITTED',
-      'INDEX', 'FORCESEEK', 'FORCESCAN', 'NOEXPAND', 'FORCE_ANN_ONLY',
+      'INDEX', 'FORCESEEK', 'FORCESCAN', 'NOEXPAND',
       'SPATIAL_WINDOW_MAX_CELLS']) then
       raise EQueryException.Create(Key + ' is invalid on a write target');
     if (Operation = 'insert') and MatchStr(Key, ['READPAST', 'READCOMMITTEDLOCK']) then
@@ -508,6 +563,22 @@ begin
   end;
   if HasIndex and HasSeekKeys then
     raise EQueryException.Create('Parameterized FORCESEEK cannot use INDEX');
+end;
+
+function TSqlServerCompiler.Table(Context: TCompileContext; Clause: TClause): string;
+var
+  V: TVectorSource;
+  Source: TClause;
+begin
+  if (Clause = nil) or not (Clause.TableOptions is TVectorSource) then
+    Exit(inherited Table(Context, Clause));
+  Source := Context.Queries.Last.GetOne('from', EngineCode);
+  if (Source = nil) or (Source.TableOptions <> Clause.TableOptions) then
+    raise EQueryException.Create('VECTOR_SEARCH requires a primary FROM source');
+  V := Clause.TableOptions as TVectorSource;
+  Result := 'VECTOR_SEARCH(TABLE = ' + Wrap(Clause.Name) + ', COLUMN = ' +
+    WrapValue(V.FColumn) + ', SIMILAR_TO = ' + V.FVariable + ', METRIC = ' +
+    QuotedStr(V.FMetric) + ') AS ' + WrapValue(V.FAlias) + ' WITH (FORCE_ANN_ONLY)';
 end;
 
 function TSqlServerCompiler.TableWithOptions(Clause: TClause; Target: IQuery): string;
@@ -568,7 +639,24 @@ var
   Q: IQuery;
   Order: string;
   Values: TValues;
+  Source: TClause;
+  V: TVectorSource;
 begin
+  Source := Query.GetOne('from', EngineCode);
+  if (Source <> nil) and (Source.TableOptions is TVectorSource) then
+  begin
+    V := Source.TableOptions as TVectorSource;
+    L := Query.GetLimit(EngineCode);
+    if (L <= 0) or (Query.GetOffset(EngineCode) <> 0) or Query.IsDistinct or
+      Query.HasComponent('order', EngineCode) or Query.HasComponent('combine', EngineCode) or
+      Query.HasComponent('aggregate', EngineCode) or Query.HasComponent('group', EngineCode) then
+      raise EQueryException.Create('VECTOR_SEARCH requires Limit and supplies its own distance order');
+    Q := Query.Clone;
+    Q.ClearComponent('limit');
+    Result := inherited CompileSelect(Context, Q);
+    Insert(' TOP (' + IntToStr(L) + ') WITH APPROXIMATE', Result, Length('SELECT') + 1);
+    Exit(Result + ' ORDER BY ' + WrapValue(V.FAlias) + '.[distance]');
+  end;
   L := Query.GetLimit(EngineCode);
   O := Query.GetOffset(EngineCode);
   if not UseLegacyPagination or (O = 0) then

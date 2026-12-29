@@ -664,8 +664,8 @@ Use `QueryBuilder4Delphi.Query`, `QueryBuilder4Delphi.Query.Core` and
 Q := TQuery.Create('Users').WithNoLock;
 // SELECT * FROM [Users] WITH (NOLOCK)
 
-Q := TQuery.Create('Jobs').WithHints([THint.UpdLock, THint.ReadPast])
-  .Join(Table('Users').WithHints([THint.Index('IX_Users')]),
+Q := TQuery.Create('Jobs').WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
+  .Join(Table('Users').WithHints([TSqlServerHint.Index('IX_Users')]),
     'Jobs.UserId', 'Users.Id');
 ```
 
@@ -692,7 +692,7 @@ Here `Q` is an `IQuery`. Compile the first example for MySQL and the second
 for SQLite.
 
 ```delphi
-Q := TQuery.Create('Books as b').ForceIndex('IX_Title')
+Q := TQuery.Create('Books as b').ForceIndex('IX_Title').IgnoreIndex('IX_Year')
   .Join(Table('Authors as a').IgnoreIndex('IX_Name'), 'b.AuthorId', 'a.Id');
 
 Q := TQuery.Create('Books').IndexedBy('IX_Title').Where('Title', 'Alpha');

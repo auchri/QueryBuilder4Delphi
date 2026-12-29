@@ -91,6 +91,7 @@ type
     FHints: TArray<ITableHint>;
   public
     function IsNamedTable: Boolean;
+    function GetHints: TArray<ITableHint>;
   end;
 
 constructor TIndexDirective.Create(const Action: string; const Names: array of string;
@@ -134,6 +135,11 @@ begin
     end;
     Options.FHints[I] := Hints[I];
   end;
+end;
+
+function TIndexOptions.GetHints: TArray<ITableHint>;
+begin
+  Result := Copy(FHints);
 end;
 
 function TIndexOptions.IsNamedTable: Boolean;

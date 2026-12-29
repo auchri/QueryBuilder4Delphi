@@ -9,12 +9,17 @@ type
   /// <summary>Base exception for query construction, SQL compilation, and provider contract errors.</summary>
   EQueryException = class(Exception);
 {$SCOPEDENUMS ON}
+  ITableHint = interface;
+
   /// <summary>Immutable compiler-specific payload for a table reference.</summary>
   ITableOptions = interface
     ['{DC90CE51-FD89-4848-93D2-98A85F984B02}']
     /// <summary>Checks whether the name represents an ordinary table.</summary>
     /// <returns>False for special sources such as OPENROWSET.</returns>
     function IsNamedTable: Boolean;
+    /// <summary>Copies the hints on an ordinary table.</summary>
+    /// <returns>An independent array of immutable hints.</returns>
+    function GetHints: TArray<ITableHint>;
   end;
 
   /// <summary>Dialect-specific hint that can assemble a table options payload.</summary>
@@ -32,6 +37,13 @@ type
     Name: string;
     /// <summary>Retained dialect payload interpreted by the matching compiler.</summary>
     Options: ITableOptions;
+    /// <summary>Appends a hint without changing this reference.</summary>
+    /// <param name="Hint">One compatible hint.</param>
+    /// <returns>A new table reference.</returns>
+    function AddHint(const Hint: ITableHint): TTableReference;
+    /// <summary>Removes the hints on this reference.</summary>
+    /// <returns>A plain table reference.</returns>
+    function ClearHints: TTableReference;
     /// <summary>Returns a copy with the given hints.</summary>
     /// <param name="Hints">Ordered hints from one dialect.</param>
     /// <returns>A new table reference.</returns>
@@ -553,6 +565,8 @@ type
     Component, Engine, Name, Op, Extra, Alias: string;
     /// <summary>Immutable options attached to a table identifier, shared across clones.</summary>
     TableOptions: ITableOptions;
+    /// <summary>Scoped FROM made by applying hints to the shared source.</summary>
+    InheritsSource: Boolean;
     /// <summary>Discriminator defining how the compiler interprets this node payload.</summary>
     Kind: TClauseKind;
     /// <summary>
@@ -834,15 +848,15 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
-    /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function UseIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL FORCE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function ForceIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL IGNORE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function IgnoreIndex(const IndexName: string): IQuery;
@@ -856,6 +870,13 @@ type
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
+    /// <summary>Appends a hint to the current FROM source without changing other scopes.</summary>
+    /// <param name="Hint">One hint matching the existing dialect.</param>
+    /// <returns>This query instance.</returns>
+    function AddHint(const Hint: ITableHint): IQuery;
+    /// <summary>Clears the current source's table hints in this scope.</summary>
+    /// <returns>This query instance.</returns>
+    function ClearHints: IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -4573,6 +4594,24 @@ begin
   Name := AName;
 end;
 
+function TTableReference.AddHint(const Hint: ITableHint): TTableReference;
+var
+  Items: TArray<ITableHint>;
+begin
+  if Hint = nil then
+    raise EQueryException.Create('Missing table hint');
+  if Assigned(Options) then
+    Items := Options.GetHints;
+  SetLength(Items, Length(Items) + 1);
+  Items[High(Items)] := Hint;
+  Result := WithHints(Items);
+end;
+
+function TTableReference.ClearHints: TTableReference;
+begin
+  Result := WithHints([]);
+end;
+
 function TTableReference.WithHints(const Hints: array of ITableHint): TTableReference;
 begin
   if Assigned(Options) and not Options.IsNamedTable then
@@ -4595,6 +4634,7 @@ function TClause.Clone: TClause;
 begin
   Result := TClause.Create;
   try
+    Result.InheritsSource := InheritsSource;
     Result.TableOptions := TableOptions;
     Result.Component := Component;
     Result.Engine := Engine;

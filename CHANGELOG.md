@@ -19,7 +19,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
   `IgnoreIndex`, `IndexedBy` and `NotIndexed`.
 
 - SQL Server table hints on named sources, joins and supported write targets
-  via `WithNoLock`, `WithHints` and `Table` ([#38](https://github.com/auchri/QueryBuilder4Delphi/issues/38)).
+  via `WithNoLock`, `WithHints`, `AddHint`, `ClearHints` and `Table` ([#38](https://github.com/auchri/QueryBuilder4Delphi/issues/38)).
   Custom `IQuery` implementations must implement the new methods and table
   reference overloads. Rebuild consumers after updating.
 
