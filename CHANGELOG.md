@@ -14,6 +14,10 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- PostgreSQL row locks, Oracle optimizer hints and Firebird access plans
+  and explicit row locks. Custom `IQuery` implementations must add the new
+  [statement methods](docs/API.md#statement-directives) and recompile.
+
 - MySQL index hints and SQLite index directives on named tables and joins.
   Custom `IQuery` implementations must also provide `UseIndex`, `ForceIndex`,
   `IgnoreIndex`, `IndexedBy` and `NotIndexed`.

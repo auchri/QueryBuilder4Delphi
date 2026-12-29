@@ -19,6 +19,10 @@ type
     FOrFlag, FNot: Boolean;
     FComment, FEngineScope, FQueryAlias, FMethod, FJoinType: string;
     FIsDistinct: Boolean;
+    function AddDirective(const Component: string; Dialect: TSqlDialect): TClause;
+    function AddLock(Dialect: TSqlDialect; const Mode: string;
+      const Tables: array of string): IQuery;
+    function SetLockWait(const Policy: string): IQuery;
     function GetEngineScope: string;
     procedure PutEngineScope(const Value: string);
     function GetQueryAlias: string;
@@ -286,6 +290,51 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Adds a PostgreSQL FOR UPDATE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForUpdate: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR UPDATE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForUpdate(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR NO KEY UPDATE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForNoKeyUpdate: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR NO KEY UPDATE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForNoKeyUpdate(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR SHARE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForShare: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR SHARE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForShare(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR KEY SHARE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForKeyShare: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR KEY SHARE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForKeyShare(const Tables: array of string): IQuery; overload;
+    /// <summary>Locks rows of a single Firebird table in a top-level SELECT.</summary>
+    /// <returns>This query instance.</returns>
+    function WithLock: IQuery;
+    /// <summary>Sets NOWAIT on the preceding PostgreSQL row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function NoWait: IQuery;
+    /// <summary>Skips locked rows for the preceding PostgreSQL or Firebird lock.</summary>
+    /// <returns>This query instance.</returns>
+    function SkipLocked: IQuery;
+    /// <summary>Appends an Oracle optimizer hint to the statement block.</summary>
+    /// <param name="Hint">Trusted Oracle hint text without comment delimiters. Never pass user input.</param>
+    /// <returns>This query instance.</returns>
+    function OptimizerHint(const Hint: string): IQuery;
+    /// <summary>Replaces the Firebird access plan in the current scope.</summary>
+    /// <param name="AccessPlan">A plan built with TFirebirdPlan.</param>
+    /// <returns>This query instance.</returns>
+    function Plan(const AccessPlan: IFirebirdPlan): IQuery;
     /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
@@ -3840,6 +3889,120 @@ end;
 function TTableReferenceHelper.NotIndexed: TTableReference;
 begin
   Result := WithHints([TSqliteHint.NotIndexed]);
+end;
+
+function TQueryObject.AddDirective(const Component: string; Dialect: TSqlDialect): TClause;
+begin
+  Result := Add(Component, ckDirective);
+  Result.Extra := Dialect.EngineCode;
+end;
+
+function TQueryObject.AddLock(Dialect: TSqlDialect; const Mode: string;
+  const Tables: array of string): IQuery;
+var
+  C: TClause;
+  Name: string;
+begin
+  for Name in Tables do
+    if Name.Trim.IsEmpty or (Name = '*') then
+      raise EQueryException.Create('Expected a table name or alias in OF');
+  C := AddDirective('lock', Dialect);
+  C.Name := Mode;
+  C.Columns := CopyStrings(Tables);
+  Result := Self;
+end;
+
+function TQueryObject.SetLockWait(const Policy: string): IQuery;
+var
+  C: TClause;
+  I: Integer;
+begin
+  for I := FClauses.Count - 1 downto 0 do
+  begin
+    C := FClauses[I];
+    if (C.Component <> 'lock') or (C.Engine <> EngineScope) then
+      Continue;
+    if (Policy = 'NOWAIT') and (C.Extra <> TSqlDialect.PostgreSql.EngineCode) then
+      raise EQueryException.Create('NOWAIT requires a PostgreSQL row lock');
+    if C.Op <> '' then
+      raise EQueryException.Create('Lock wait policy already set');
+    C.Op := Policy;
+    Exit(Self);
+  end;
+  raise EQueryException.Create(Policy + ' requires a preceding lock in the same scope');
+end;
+
+function TQueryObject.ForUpdate: IQuery;
+begin
+  Result := ForUpdate([]);
+end;
+
+function TQueryObject.ForUpdate(const Tables: array of string): IQuery;
+begin
+  Result := AddLock(TSqlDialect.PostgreSql, 'FOR UPDATE', Tables);
+end;
+
+function TQueryObject.ForNoKeyUpdate: IQuery;
+begin
+  Result := ForNoKeyUpdate([]);
+end;
+
+function TQueryObject.ForNoKeyUpdate(const Tables: array of string): IQuery;
+begin
+  Result := AddLock(TSqlDialect.PostgreSql, 'FOR NO KEY UPDATE', Tables);
+end;
+
+function TQueryObject.ForShare: IQuery;
+begin
+  Result := ForShare([]);
+end;
+
+function TQueryObject.ForShare(const Tables: array of string): IQuery;
+begin
+  Result := AddLock(TSqlDialect.PostgreSql, 'FOR SHARE', Tables);
+end;
+
+function TQueryObject.ForKeyShare: IQuery;
+begin
+  Result := ForKeyShare([]);
+end;
+
+function TQueryObject.ForKeyShare(const Tables: array of string): IQuery;
+begin
+  Result := AddLock(TSqlDialect.PostgreSql, 'FOR KEY SHARE', Tables);
+end;
+
+function TQueryObject.WithLock: IQuery;
+begin
+  Result := AddLock(TSqlDialect.Firebird, 'WITH LOCK', []);
+end;
+
+function TQueryObject.NoWait: IQuery;
+begin
+  Result := SetLockWait('NOWAIT');
+end;
+
+function TQueryObject.SkipLocked: IQuery;
+begin
+  Result := SetLockWait('SKIP LOCKED');
+end;
+
+function TQueryObject.OptimizerHint(const Hint: string): IQuery;
+begin
+  if Hint.Trim.IsEmpty or Hint.Contains('/*') or Hint.Contains('*/') or
+    Hint.Contains(#0) then
+    raise EQueryException.Create('Expected Oracle hint text without comment delimiters');
+  AddDirective('optimizerHint', TSqlDialect.Oracle).Name := Hint.Trim;
+  Result := Self;
+end;
+
+function TQueryObject.Plan(const AccessPlan: IFirebirdPlan): IQuery;
+begin
+  if AccessPlan = nil then
+    raise EQueryException.Create('Missing Firebird access plan');
+  Remove('plan', EngineScope);
+  AddDirective('plan', TSqlDialect.Firebird).Value := TValue.From<IFirebirdPlan>(AccessPlan);
+  Result := Self;
 end;
 
 function TQueryObject.UseIndex(const IndexName: string): IQuery;

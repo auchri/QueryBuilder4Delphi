@@ -13,6 +13,9 @@ type
   /// </summary>
   TOracleCompiler = class(TCompiler)
   protected
+    function HintComment(Query: IQuery): string;
+    function SelectPrefix(Context: TCompileContext; Query: IQuery): string; override;
+    function CompileWrite(Context: TCompileContext; Query: IQuery): string; override;
     constructor CreateInstance; override;
     function CompileLimit(Context: TCompileContext; Query: IQuery)
       : string; override;
@@ -33,6 +36,33 @@ type
 implementation
 
 uses System.StrUtils, System.TypInfo;
+
+function TOracleCompiler.HintComment(Query: IQuery): string;
+var
+  Hint: TClause;
+begin
+  Result := '';
+  for Hint in Query.GetComponents('optimizerHint', EngineCode) do
+  begin
+    if Result = '' then
+      Result := ' /*+';
+    Result := Result + ' ' + Hint.Name;
+  end;
+  if Result <> '' then
+    Result := Result + ' */';
+end;
+
+function TOracleCompiler.SelectPrefix(Context: TCompileContext; Query: IQuery): string;
+begin
+  Result := inherited SelectPrefix(Context, Query);
+  Insert(HintComment(Query), Result, Length('SELECT') + 1);
+end;
+
+function TOracleCompiler.CompileWrite(Context: TCompileContext; Query: IQuery): string;
+begin
+  Result := inherited CompileWrite(Context, Query);
+  Insert(HintComment(Query), Result, Pos(' ', Result));
+end;
 
 constructor TOracleCompiler.CreateInstance;
 begin

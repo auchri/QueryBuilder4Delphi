@@ -365,6 +365,53 @@ Explicit directives raise `EQueryException` on other compilers and INSERT
 targets. For a shared query use [dialect callbacks](EXAMPLES.md#index-selection)
 to keep a plain source for other engines.
 
+### Statement directives
+
+These methods modify one statement block. A direct directive requires its
+matching compiler. For portable queries use `ForPostgreSql`, `ForOracle` or
+`ForFirebird` as shown in the [examples](EXAMPLES.md#statement-directives).
+An incompatible compiler raises `EQueryException` before execution. Cloning
+preserves the directives. None adds bindings.
+
+**PostgreSQL.** `ForUpdate`, `ForNoKeyUpdate`, `ForShare` and `ForKeyShare`
+accept an optional array of unquoted table names or aliases for OF.
+Omitting the list leaves the lock unqualified. Calls append in order,
+after pagination. `NoWait` or `SkipLocked` applies to the most recent
+lock in the same scope. Choose at most one policy per lock. See the
+[PostgreSQL locking clause](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE).
+
+**Oracle.** `OptimizerHint('FIRST_ROWS(10)')` takes trusted hint text.
+Repeated calls form a single `/*+ ... */` comment immediately after
+SELECT, INSERT, UPDATE or DELETE. An inner query keeps its own hints,
+including when legacy pagination wraps it. Empty text and comment delimiters
+are rejected. Never interpolate user input. Match identifiers to the emitted
+aliases, including quotes and case. Oracle can ignore unsupported or
+conflicting [optimizer hints](https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/Comments.html).
+
+**Firebird.** Import `QueryBuilder4Delphi.Compilers.FirebirdCompiler`.
+`Plan` replaces the plan in the current scope on SELECT, UPDATE or DELETE.
+For INSERT SELECT, put the plan on the source query. Build nodes with
+`TFirebirdPlan` using table aliases and unquoted index names. The Firebird
+compiler uppercases and quotes them.
+
+| Factory | Arguments |
+| --- | --- |
+| `Natural` | Relation |
+| `Index` | Relation and a name or nonempty array of index names |
+| `Ordered` | Relation, ordering index and optional array of filter indexes |
+| `Sort` | One plan node |
+| `Join`, `Hash`, `Merge` | Array of two or more nodes. MERGE requires sorted inputs. |
+
+`WithLock` adds Firebird WITH LOCK to a top-level SELECT from a single
+named table. `SkipLocked` is optional and requires Firebird 5 or later.
+See the [Firebird 5 language reference](https://firebirdsql.org/file/documentation/pdf/en/refdocs/fblangref50/firebird-50-language-reference.pdf)
+for plan syntax and physical table restrictions.
+
+Both locking APIs reject writes, DISTINCT, grouping, aggregate methods and
+set operations. The database checks raw expressions, actual table types,
+index availability and transaction restrictions. To retain locks while
+processing rows, execute the query and dependent work in the same transaction.
+
 ## Compiler classes and extensions
 
 `TCompiler` in `QueryBuilder4Delphi.Compilers.Compiler` contains shared SQL generation.

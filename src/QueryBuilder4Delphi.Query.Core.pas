@@ -9,6 +9,11 @@ type
   /// <summary>Base exception for query construction, SQL compilation, and provider contract errors.</summary>
   EQueryException = class(Exception);
 {$SCOPEDENUMS ON}
+  /// <summary>Immutable Firebird plan node created by TFirebirdPlan.</summary>
+  IFirebirdPlan = interface
+    ['{29838404-01F5-4A6A-B0AF-BF11CCB097DD}']
+  end;
+
   /// <summary>Immutable compiler-specific payload for a table reference.</summary>
   ITableOptions = interface
     ['{DC90CE51-FD89-4848-93D2-98A85F984B02}']
@@ -537,7 +542,9 @@ type
     /// <summary>Random sort expression.</summary>
     ckRandom,
     /// <summary>Value-table CTE.</summary>
-    ckAdHoc
+    ckAdHoc,
+    /// <summary>Statement directive. Extra identifies the required SQL engine.</summary>
+    ckDirective
   );
 
   /// <summary>
@@ -834,6 +841,51 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Adds a PostgreSQL FOR UPDATE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForUpdate: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR UPDATE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForUpdate(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR NO KEY UPDATE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForNoKeyUpdate: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR NO KEY UPDATE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForNoKeyUpdate(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR SHARE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForShare: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR SHARE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForShare(const Tables: array of string): IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR KEY SHARE row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function ForKeyShare: IQuery; overload;
+    /// <summary>Adds a PostgreSQL FOR KEY SHARE row lock.</summary>
+    /// <param name="Tables">Unquoted table names or aliases for OF. An empty list locks all eligible sources.</param>
+    /// <returns>This query instance.</returns>
+    function ForKeyShare(const Tables: array of string): IQuery; overload;
+    /// <summary>Locks rows of a single Firebird table in a top-level SELECT.</summary>
+    /// <returns>This query instance.</returns>
+    function WithLock: IQuery;
+    /// <summary>Sets NOWAIT on the preceding PostgreSQL row lock.</summary>
+    /// <returns>This query instance.</returns>
+    function NoWait: IQuery;
+    /// <summary>Skips locked rows for the preceding PostgreSQL or Firebird lock.</summary>
+    /// <returns>This query instance.</returns>
+    function SkipLocked: IQuery;
+    /// <summary>Appends an Oracle optimizer hint to the statement block.</summary>
+    /// <param name="Hint">Trusted Oracle hint text without comment delimiters. Never pass user input.</param>
+    /// <returns>This query instance.</returns>
+    function OptimizerHint(const Hint: string): IQuery;
+    /// <summary>Replaces the Firebird access plan in the current scope.</summary>
+    /// <param name="AccessPlan">A plan built with TFirebirdPlan.</param>
+    /// <returns>This query instance.</returns>
+    function Plan(const AccessPlan: IFirebirdPlan): IQuery;
     /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>

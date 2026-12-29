@@ -718,6 +718,62 @@ Q := TQuery.Create('Books').ForMySql(
 Other compilers still see the original Books table.
 See [index selection rules](API.md#mysql-and-sqlite-index-selection).
 
+### Statement directives
+
+Use `QueryBuilder4Delphi.Query` and `QueryBuilder4Delphi.Query.Core`.
+For Firebird plans also import `QueryBuilder4Delphi.Compilers.FirebirdCompiler`.
+Here `Q` is an `IQuery`.
+
+**PostgreSQL.** Select the next available jobs in a transaction. The OF
+list refers to the alias used in FROM.
+
+```delphi
+Q := TQuery.Create('jobs as j').Where('j.state', 'ready')
+  .OrderBy('j.id').Limit(10).ForUpdate(['j']).SkipLocked;
+// Q.Compile(TSqlDialect.PostgreSql).Sql ends with
+// LIMIT @p1 FOR UPDATE OF "j" SKIP LOCKED
+```
+
+**Oracle.** Supply the hint body without delimiters. Use fixed strings.
+
+```delphi
+Q := TQuery.Create('Books as b').OptimizerHint('FIRST_ROWS(5)')
+  .OptimizerHint('INDEX("b" "IX_Title")').Distinct;
+// SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX_Title") */ DISTINCT * FROM "Books" "b"
+```
+
+**Firebird.** Use a plan node for each table in the join.
+
+```delphi
+Q := TQuery.Create('Jobs as j').Join('Users as u', 'j.Owner', 'u.Id')
+  .Plan(TFirebirdPlan.Join([
+    TFirebirdPlan.Natural('j'),
+    TFirebirdPlan.Index('u', 'IX_Id')]));
+// PLAN JOIN ("J" NATURAL, "U" INDEX ("IX_ID"))
+```
+
+**Shared query.** The following example illustrates scoping. Choose each
+engine's behavior explicitly. Other engines receive a plain SELECT.
+
+```delphi
+Q := TQuery.Create('Jobs').ForPostgreSql(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.ForUpdate.NoWait;
+  end).ForOracle(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.OptimizerHint('ALL_ROWS');
+  end).ForFirebird(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.Plan(TFirebirdPlan.Natural('Jobs')).WithLock;
+  end);
+```
+
+See [statement directives](API.md#statement-directives) for the available
+lock modes, plan factories and restrictions.
+
 ## SQL compilation
 
 | Type | Responsibility |

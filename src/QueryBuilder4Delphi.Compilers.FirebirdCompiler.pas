@@ -6,6 +6,51 @@ uses System.SysUtils, System.Rtti, QueryBuilder4Delphi.Query.Core,
   QueryBuilder4Delphi.Compilers.Compiler;
 
 type
+  /// <summary>Builds Firebird PLAN expressions using identifiers and nested plan nodes.</summary>
+  TFirebirdPlan = record
+    /// <summary>Reads a relation in natural order.</summary>
+    /// <param name="Relation">Unquoted table name or alias.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Natural(const Relation: string): IFirebirdPlan; static;
+    /// <summary>Uses one index.</summary>
+    /// <param name="Relation">Unquoted table name or alias.</param>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Index(const Relation, IndexName: string): IFirebirdPlan; overload; static;
+    /// <summary>Uses the specified indexes.</summary>
+    /// <param name="Relation">Unquoted table name or alias.</param>
+    /// <param name="Indexes">Unquoted index names.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Index(const Relation: string; const Indexes: array of string): IFirebirdPlan; overload; static;
+    /// <summary>Traverses an index in order.</summary>
+    /// <param name="Relation">Unquoted table name or alias.</param>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Ordered(const Relation, IndexName: string): IFirebirdPlan; overload; static;
+    /// <summary>Traverses an index with optional filtering indexes.</summary>
+    /// <param name="Relation">Unquoted table name or alias.</param>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <param name="Indexes">Unquoted index names.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Ordered(const Relation, IndexName: string; const Indexes: array of string): IFirebirdPlan; overload; static;
+    /// <summary>Combines plan nodes with JOIN.</summary>
+    /// <param name="Inputs">Two or more plan nodes.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Join(const Inputs: array of IFirebirdPlan): IFirebirdPlan; static;
+    /// <summary>Combines plan nodes with HASH.</summary>
+    /// <param name="Inputs">Two or more plan nodes.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Hash(const Inputs: array of IFirebirdPlan): IFirebirdPlan; static;
+    /// <summary>Combines plan nodes with MERGE.</summary>
+    /// <param name="Inputs">Two or more plan nodes.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Merge(const Inputs: array of IFirebirdPlan): IFirebirdPlan; static;
+    /// <summary>Sorts one plan node.</summary>
+    /// <param name="Input">Plan node to sort.</param>
+    /// <returns>An immutable plan node.</returns>
+    class function Sort(const Input: IFirebirdPlan): IFirebirdPlan; static;
+  end;
+
   /// <summary>
   /// Firebird SQL syntax compiler. Inherited Create returns a reference-counted ICompiler for this dialect.
   /// Compilation does not select a provider, connect, or execute SQL; server and driver capabilities still
@@ -13,6 +58,8 @@ type
   /// </summary>
   TFirebirdCompiler = class(TCompiler)
   protected
+    function CompilePlan(Query: IQuery): string; override;
+    function CompileSelect(Context: TCompileContext; Query: IQuery): string; override;
     constructor CreateInstance; override;
     function SelectPrefix(Context: TCompileContext; Query: IQuery)
       : string; override;
@@ -46,6 +93,178 @@ type
 implementation
 
 uses System.StrUtils;
+
+type
+  TPlanNode = class(TInterfacedObject, IFirebirdPlan)
+  private
+    FOperation, FRelation, FOrder: string;
+    FIndexes: TArray<string>;
+    FInputs: TArray<IFirebirdPlan>;
+  public
+    class function Access(const Relation, OrderIndex: string;
+      const Indexes: array of string): IFirebirdPlan; static;
+    class function Combine(const Operation: string;
+      const Inputs: array of IFirebirdPlan): IFirebirdPlan; static;
+    function Render(Compiler: TFirebirdCompiler; Root: Boolean): string;
+  end;
+
+procedure RequireName(const Name: string);
+begin
+  if Name.Trim.IsEmpty or (Name = '*') then
+    raise EQueryException.Create('Expected a Firebird plan identifier');
+end;
+
+class function TPlanNode.Access(const Relation, OrderIndex: string;
+  const Indexes: array of string): IFirebirdPlan;
+var
+  Node: TPlanNode;
+  Name: string;
+begin
+  RequireName(Relation);
+  for Name in Indexes do
+    RequireName(Name);
+  Node := TPlanNode.Create;
+  Result := Node;
+  Node.FRelation := Relation;
+  Node.FOrder := OrderIndex;
+  Node.FIndexes := CopyStrings(Indexes);
+end;
+
+class function TPlanNode.Combine(const Operation: string;
+  const Inputs: array of IFirebirdPlan): IFirebirdPlan;
+var
+  Node: TPlanNode;
+  I: Integer;
+begin
+  if (Operation <> 'SORT') and (Length(Inputs) < 2) then
+    raise EQueryException.Create(Operation + ' requires at least two inputs');
+  Node := TPlanNode.Create;
+  Result := Node;
+  Node.FOperation := Operation;
+  SetLength(Node.FInputs, Length(Inputs));
+  for I := 0 to High(Inputs) do
+  begin
+    if not (Inputs[I] is TPlanNode) then
+      raise EQueryException.Create('Expected a Firebird plan node');
+    if (Operation = 'MERGE') and ((Inputs[I] as TPlanNode).FOperation <> 'SORT') then
+      raise EQueryException.Create('MERGE requires sorted inputs');
+    Node.FInputs[I] := Inputs[I];
+  end;
+end;
+
+function TPlanNode.Render(Compiler: TFirebirdCompiler; Root: Boolean): string;
+var
+  I: Integer;
+begin
+  if FOperation <> '' then
+  begin
+    Result := FOperation + ' (';
+    for I := 0 to High(FInputs) do
+    begin
+      if I > 0 then
+        Result := Result + ', ';
+      Result := Result + (FInputs[I] as TPlanNode).Render(Compiler, False);
+    end;
+    Exit(Result + ')');
+  end;
+  Result := Compiler.WrapValue(FRelation);
+  if FOrder <> '' then
+    Result := Result + ' ORDER ' + Compiler.WrapValue(FOrder);
+  if Length(FIndexes) > 0 then
+  begin
+    Result := Result + ' INDEX (';
+    for I := 0 to High(FIndexes) do
+    begin
+      if I > 0 then
+        Result := Result + ', ';
+      Result := Result + Compiler.WrapValue(FIndexes[I]);
+    end;
+    Result := Result + ')';
+  end
+  else if FOrder = '' then
+    Result := Result + ' NATURAL';
+  if Root then
+    Result := '(' + Result + ')';
+end;
+
+class function TFirebirdPlan.Natural(const Relation: string): IFirebirdPlan;
+begin
+  Result := TPlanNode.Access(Relation, '', []);
+end;
+
+class function TFirebirdPlan.Index(const Relation, IndexName: string): IFirebirdPlan;
+begin
+  Result := Index(Relation, [IndexName]);
+end;
+
+class function TFirebirdPlan.Index(const Relation: string; const Indexes: array of string): IFirebirdPlan;
+begin
+  if Length(Indexes) = 0 then
+    raise EQueryException.Create('INDEX requires at least one index');
+  Result := TPlanNode.Access(Relation, '', Indexes);
+end;
+
+class function TFirebirdPlan.Ordered(const Relation, IndexName: string): IFirebirdPlan;
+begin
+  Result := Ordered(Relation, IndexName, []);
+end;
+
+class function TFirebirdPlan.Ordered(const Relation, IndexName: string; const Indexes: array of string): IFirebirdPlan;
+begin
+  RequireName(IndexName);
+  Result := TPlanNode.Access(Relation, IndexName, Indexes);
+end;
+
+class function TFirebirdPlan.Join(const Inputs: array of IFirebirdPlan): IFirebirdPlan;
+begin
+  Result := TPlanNode.Combine('JOIN', Inputs);
+end;
+
+class function TFirebirdPlan.Hash(const Inputs: array of IFirebirdPlan): IFirebirdPlan;
+begin
+  Result := TPlanNode.Combine('HASH', Inputs);
+end;
+
+class function TFirebirdPlan.Merge(const Inputs: array of IFirebirdPlan): IFirebirdPlan;
+begin
+  Result := TPlanNode.Combine('MERGE', Inputs);
+end;
+
+class function TFirebirdPlan.Sort(const Input: IFirebirdPlan): IFirebirdPlan;
+begin
+  Result := TPlanNode.Combine('SORT', [Input]);
+end;
+
+function TFirebirdCompiler.CompilePlan(Query: IQuery): string;
+var
+  C: TClause;
+  Node: IFirebirdPlan;
+begin
+  C := Query.GetOne('plan', EngineCode);
+  if C = nil then
+    Exit('');
+  Node := C.Value.AsType<IFirebirdPlan>;
+  if not (Node is TPlanNode) then
+    raise EQueryException.Create('Invalid Firebird plan');
+  Result := ' PLAN ' + (Node as TPlanNode).Render(Self, True);
+end;
+
+function TFirebirdCompiler.CompileSelect(Context: TCompileContext; Query: IQuery): string;
+var
+  Locks: TArray<TClause>;
+  Source: TClause;
+begin
+  Locks := Query.GetComponents('lock', EngineCode);
+  if Length(Locks) = 0 then
+    Exit(inherited CompileSelect(Context, Query));
+  Source := Query.GetOne('from', EngineCode);
+  if (Length(Locks) <> 1) or (Context.Queries.Count <> 1) or
+    (Source = nil) or (Source.Kind <> ckIdentifier) or Query.HasComponent('join', EngineCode) then
+    raise EQueryException.Create('WITH LOCK requires one top-level table');
+  Result := inherited CompileSelect(Context, Query) + ' WITH LOCK';
+  if Locks[0].Op <> '' then
+    Result := Result + ' ' + Locks[0].Op;
+end;
 
 constructor TFirebirdCompiler.CreateInstance;
 begin
