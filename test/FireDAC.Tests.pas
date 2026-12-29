@@ -21,6 +21,8 @@ type
     [Test]
     procedure SelectRowsAndBindings;
     [Test]
+    procedure SqliteIndexDirectives;
+    [Test]
     procedure EmptyAndCursorErrors;
     [Test]
     procedure CrudAndRowsAffected;
@@ -589,6 +591,28 @@ function TFireDACExecutionTests.Rows: IQueryResult;
 begin
   Result := TQuery.Create('Books').Select(['Id', 'Title']).OrderBy('Id')
     .Execute(FExecutor);
+end;
+
+procedure TFireDACExecutionTests.SqliteIndexDirectives;
+var
+  R: IQueryResult;
+begin
+  FConnection.ExecSQL('CREATE INDEX IX_Title ON Books(Title)');
+  R := TQuery.Create('Books as b').IndexedBy('IX_Title').Where('b.Title', 'Alpha')
+    .Execute(FExecutor);
+  Assert.IsTrue(R.Next);
+  Assert.AreEqual('Alpha', R.GetValue('Title').AsString);
+  R := nil;
+  R := TQuery.Create('Books').IndexedBy('IX_Title').Where('Title', 'Alpha')
+    .AsUpdate(['Title'], ['Changed']).Execute(FExecutor);
+  Assert.AreEqual<Int64>(1, R.RowsAffected);
+  R := TQuery.Create('Books').NotIndexed.Where('Title', 'Changed').AsDelete.Execute(FExecutor);
+  Assert.AreEqual<Int64>(1, R.RowsAffected);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('Books').IndexedBy('MissingIndex').Execute(FExecutor);
+    end);
 end;
 
 procedure TFireDACExecutionTests.SelectRowsAndBindings;

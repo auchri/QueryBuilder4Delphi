@@ -834,6 +834,25 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function UseIndex(const IndexName: string): IQuery;
+    /// <summary>Sets MySQL FORCE INDEX on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function ForceIndex(const IndexName: string): IQuery;
+    /// <summary>Sets MySQL IGNORE INDEX on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function IgnoreIndex(const IndexName: string): IQuery;
+    /// <summary>Sets SQLite INDEXED BY on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function IndexedBy(const IndexName: string): IQuery;
+    /// <summary>Sets SQLite NOT INDEXED on this table, replacing previous hints.</summary>
+    /// <returns>This query instance.</returns>
+    function NotIndexed: IQuery;
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
