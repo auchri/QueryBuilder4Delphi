@@ -9,10 +9,16 @@ type
   /// <summary>Base exception for query construction, SQL compilation, and provider contract errors.</summary>
   EQueryException = class(Exception);
 {$SCOPEDENUMS ON}
+  /// <summary>Typed Oracle hint produced by TOracleHint.</summary>
+  IOracleHint = interface
+    ['{89513BAC-2425-401C-B405-ED921189F061}']
+  end;
+
   /// <summary>Immutable Firebird plan node created by TFirebirdPlan.</summary>
   IFirebirdPlan = interface
     ['{29838404-01F5-4A6A-B0AF-BF11CCB097DD}']
   end;
+  ITableHint = interface;
 
   /// <summary>Immutable compiler-specific payload for a table reference.</summary>
   ITableOptions = interface
@@ -20,6 +26,9 @@ type
     /// <summary>Checks whether the name represents an ordinary table.</summary>
     /// <returns>False for special sources such as OPENROWSET.</returns>
     function IsNamedTable: Boolean;
+    /// <summary>Copies the hints on an ordinary table.</summary>
+    /// <returns>An independent array of immutable hints.</returns>
+    function GetHints: TArray<ITableHint>;
   end;
 
   /// <summary>Dialect-specific hint that can assemble a table options payload.</summary>
@@ -37,6 +46,13 @@ type
     Name: string;
     /// <summary>Retained dialect payload interpreted by the matching compiler.</summary>
     Options: ITableOptions;
+    /// <summary>Appends a hint without changing this reference.</summary>
+    /// <param name="Hint">One compatible hint.</param>
+    /// <returns>A new table reference.</returns>
+    function AddHint(const Hint: ITableHint): TTableReference;
+    /// <summary>Removes the hints on this reference.</summary>
+    /// <returns>A plain table reference.</returns>
+    function ClearHints: TTableReference;
     /// <summary>Returns a copy with the given hints.</summary>
     /// <param name="Hints">Ordered hints from one dialect.</param>
     /// <returns>A new table reference.</returns>
@@ -560,6 +576,8 @@ type
     Component, Engine, Name, Op, Extra, Alias: string;
     /// <summary>Immutable options attached to a table identifier, shared across clones.</summary>
     TableOptions: ITableOptions;
+    /// <summary>Scoped FROM made by applying hints to the shared source.</summary>
+    InheritsSource: Boolean;
     /// <summary>Discriminator defining how the compiler interprets this node payload.</summary>
     Kind: TClauseKind;
     /// <summary>
@@ -878,23 +896,38 @@ type
     /// <summary>Skips locked rows for the preceding PostgreSQL or Firebird lock.</summary>
     /// <returns>This query instance.</returns>
     function SkipLocked: IQuery;
+    /// <summary>Replaces all Oracle hints in the current scope.</summary>
+    /// <param name="Hints">Typed hints from TOracleHint. Empty clears the list.</param>
+    /// <returns>This query instance.</returns>
+    function OptimizerHints(const Hints: array of IOracleHint): IQuery;
+    /// <summary>Uses a Firebird natural scan on the single FROM table.</summary>
+    /// <returns>This query instance.</returns>
+    function PlanNatural: IQuery;
+    /// <summary>Uses an index on the single Firebird FROM table.</summary>
+    /// <param name="IndexName">Unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function PlanIndex(const IndexName: string): IQuery;
+    /// <summary>Traverses an index in order on the single Firebird FROM table.</summary>
+    /// <param name="IndexName">Unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function PlanOrder(const IndexName: string): IQuery;
     /// <summary>Appends an Oracle optimizer hint to the statement block.</summary>
     /// <param name="Hint">Trusted Oracle hint text without comment delimiters. Never pass user input.</param>
     /// <returns>This query instance.</returns>
-    function OptimizerHint(const Hint: string): IQuery;
+    function OptimizerHintRaw(const Hint: string): IQuery;
     /// <summary>Replaces the Firebird access plan in the current scope.</summary>
     /// <param name="AccessPlan">A plan built with TFirebirdPlan.</param>
     /// <returns>This query instance.</returns>
     function Plan(const AccessPlan: IFirebirdPlan): IQuery;
-    /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function UseIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL FORCE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function ForceIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL IGNORE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function IgnoreIndex(const IndexName: string): IQuery;
@@ -908,6 +941,13 @@ type
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
+    /// <summary>Appends a hint to the current FROM source without changing other scopes.</summary>
+    /// <param name="Hint">One hint matching the existing dialect.</param>
+    /// <returns>This query instance.</returns>
+    function AddHint(const Hint: ITableHint): IQuery;
+    /// <summary>Clears the current source's table hints in this scope.</summary>
+    /// <returns>This query instance.</returns>
+    function ClearHints: IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -4625,6 +4665,24 @@ begin
   Name := AName;
 end;
 
+function TTableReference.AddHint(const Hint: ITableHint): TTableReference;
+var
+  Items: TArray<ITableHint>;
+begin
+  if Hint = nil then
+    raise EQueryException.Create('Missing table hint');
+  if Assigned(Options) then
+    Items := Options.GetHints;
+  SetLength(Items, Length(Items) + 1);
+  Items[High(Items)] := Hint;
+  Result := WithHints(Items);
+end;
+
+function TTableReference.ClearHints: TTableReference;
+begin
+  Result := WithHints([]);
+end;
+
 function TTableReference.WithHints(const Hints: array of ITableHint): TTableReference;
 begin
   if Assigned(Options) and not Options.IsNamedTable then
@@ -4647,6 +4705,7 @@ function TClause.Clone: TClause;
 begin
   Result := TClause.Create;
   try
+    Result.InheritsSource := InheritsSource;
     Result.TableOptions := TableOptions;
     Result.Component := Component;
     Result.Engine := Engine;

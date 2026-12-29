@@ -48,11 +48,19 @@ type
     [Test]
     procedure OracleOptimizerHints;
     [Test]
+    procedure TypedOracleHints;
+    [Test]
+    procedure SimpleFirebirdPlans;
+    [Test]
     procedure FirebirdPlansAndLocks;
     [Test]
     procedure ScopedStatementDirectives;
     [Test]
     procedure InvalidStatementDirectives;
+    [Test]
+    procedure AppendAndClearHints;
+    [Test]
+    procedure VectorSearchHints;
     [Test]
     procedure FactoryRejectsUnsupportedDialect;
     [Test]
@@ -210,31 +218,30 @@ procedure TCompilerClassTests.SqlServerTableHints;
       TQuery.Create.&From(TSqlServerTable.Create('table1', [Hint])).Compile.Sql);
   end;
 begin
-  Check(THint.NoExpand, 'NOEXPAND');
-  Check(THint.ForceAnnOnly, 'FORCE_ANN_ONLY');
-  Check(THint.ForceScan, 'FORCESCAN');
-  Check(THint.ForceSeek, 'FORCESEEK');
-  Check(THint.HoldLock, 'HOLDLOCK');
-  Check(THint.NoLock, 'NOLOCK');
-  Check(THint.NoWait, 'NOWAIT');
-  Check(THint.PagLock, 'PAGLOCK');
-  Check(THint.ReadCommitted, 'READCOMMITTED');
-  Check(THint.ReadCommittedLock, 'READCOMMITTEDLOCK');
-  Check(THint.ReadPast, 'READPAST');
-  Check(THint.ReadUncommitted, 'READUNCOMMITTED');
-  Check(THint.RepeatableRead, 'REPEATABLEREAD');
-  Check(THint.RowLock, 'ROWLOCK');
-  Check(THint.Serializable, 'SERIALIZABLE');
-  Check(THint.Snapshot, 'SNAPSHOT');
-  Check(THint.TabLock, 'TABLOCK');
-  Check(THint.TabLockX, 'TABLOCKX');
-  Check(THint.UpdLock, 'UPDLOCK');
-  Check(THint.XLock, 'XLOCK');
-  Check(THint.Index(['IX]1', 'IX2']), 'INDEX ([IX]]1], [IX2])');
-  Check(THint.Index([0, 1]), 'INDEX (0, 1)');
-  Check(THint.ForceSeek('IX', ['A', 'B']), 'FORCESEEK ([IX] ([A], [B]))');
-  Check(THint.ForceSeek(1, ['A']), 'FORCESEEK (1 ([A]))');
-  Check(THint.SpatialWindowMaxCells(8192), 'SPATIAL_WINDOW_MAX_CELLS = 8192');
+  Check(TSqlServerHint.NoExpand, 'NOEXPAND');
+  Check(TSqlServerHint.ForceScan, 'FORCESCAN');
+  Check(TSqlServerHint.ForceSeek, 'FORCESEEK');
+  Check(TSqlServerHint.HoldLock, 'HOLDLOCK');
+  Check(TSqlServerHint.NoLock, 'NOLOCK');
+  Check(TSqlServerHint.NoWait, 'NOWAIT');
+  Check(TSqlServerHint.PagLock, 'PAGLOCK');
+  Check(TSqlServerHint.ReadCommitted, 'READCOMMITTED');
+  Check(TSqlServerHint.ReadCommittedLock, 'READCOMMITTEDLOCK');
+  Check(TSqlServerHint.ReadPast, 'READPAST');
+  Check(TSqlServerHint.ReadUncommitted, 'READUNCOMMITTED');
+  Check(TSqlServerHint.RepeatableRead, 'REPEATABLEREAD');
+  Check(TSqlServerHint.RowLock, 'ROWLOCK');
+  Check(TSqlServerHint.Serializable, 'SERIALIZABLE');
+  Check(TSqlServerHint.Snapshot, 'SNAPSHOT');
+  Check(TSqlServerHint.TabLock, 'TABLOCK');
+  Check(TSqlServerHint.TabLockX, 'TABLOCKX');
+  Check(TSqlServerHint.UpdLock, 'UPDLOCK');
+  Check(TSqlServerHint.XLock, 'XLOCK');
+  Check(TSqlServerHint.Index(['IX]1', 'IX2']), 'INDEX ([IX]]1], [IX2])');
+  Check(TSqlServerHint.Index([0, 1]), 'INDEX (0, 1)');
+  Check(TSqlServerHint.ForceSeek('IX', ['A', 'B']), 'FORCESEEK ([IX] ([A], [B]))');
+  Check(TSqlServerHint.ForceSeek(1, ['A']), 'FORCESEEK (1 ([A]))');
+  Check(TSqlServerHint.SpatialWindowMaxCells(8192), 'SPATIAL_WINDOW_MAX_CELLS = 8192');
 end;
 
 procedure TCompilerClassTests.TableHintScope;
@@ -243,8 +250,8 @@ var
   R: ISqlResult;
 begin
   Q := TQuery.Create.&From(TSqlServerTable.Create('dbo.Users as u',
-    [THint.UpdLock, THint.ReadPast])).LeftJoin(TSqlServerTable.Create(
-    'dbo.Users as v', [THint.Index('IX')]), 'u.Id', 'v.Parent').Where('u.Id', 7);
+    [TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])).LeftJoin(TSqlServerTable.Create(
+    'dbo.Users as v', [TSqlServerHint.Index('IX')]), 'u.Id', 'v.Parent').Where('u.Id', 7);
   R := Q.Clone.Compile;
   Assert.IsTrue(R.Sql.Contains('[dbo].[Users] AS [u] WITH (UPDLOCK, READPAST)'));
   Assert.IsTrue(R.Sql.Contains('[dbo].[Users] AS [v] WITH (INDEX ([IX])) ON'));
@@ -265,13 +272,13 @@ var
 begin
   Source := TQuery.Create.&From(TSqlServerTable.Bulk('a''b', 'fmt', 'src'));
   Target := TQuery.Create.&From(TSqlServerTable.Create('Books',
-    [THint.KeepIdentity, THint.KeepDefaults, THint.IgnoreConstraints,
-    THint.IgnoreTriggers]));
+    [TSqlServerHint.KeepIdentity, TSqlServerHint.KeepDefaults, TSqlServerHint.IgnoreConstraints,
+    TSqlServerHint.IgnoreTriggers]));
   Assert.AreEqual('INSERT INTO [Books] WITH (KEEPIDENTITY, KEEPDEFAULTS, ' +
     'IGNORE_CONSTRAINTS, IGNORE_TRIGGERS) ([Id]) SELECT * FROM ' +
     'OPENROWSET(BULK ''a''''b'', FORMATFILE = ''fmt'') AS [src]',
     Target.AsInsert(['Id'], Source).Compile.Sql);
-  Target := TQuery.Create.&From(TSqlServerTable.Create('Books', [THint.TabLock]));
+  Target := TQuery.Create.&From(TSqlServerTable.Create('Books', [TSqlServerHint.TabLock]));
   Assert.AreEqual('UPDATE [Books] WITH (TABLOCK) SET [Id] = @p0',
     Target.AsUpdate(['Id'], [1]).Compile.Sql);
   Assert.AreEqual('DELETE FROM [Books] WITH (TABLOCK)', Target.AsDelete.Compile.Sql);
@@ -287,15 +294,15 @@ procedure TCompilerClassTests.InvalidTableHints;
       end, EQueryException);
   end;
 begin
-  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [THint.RowLock, THint.TabLock])));
-  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [THint.ForceScan, THint.ForceSeek])));
-  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [THint.NoLock])).AsDelete);
-  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [THint.KeepIdentity]))
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.RowLock, TSqlServerHint.TabLock])));
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.ForceScan, TSqlServerHint.ForceSeek])));
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.NoLock])).AsDelete);
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.KeepIdentity]))
     .AsInsert(['Id'], [1]));
   Assert.WillRaise(
     procedure
     begin
-      THint.SpatialWindowMaxCells(8193);
+      TSqlServerHint.SpatialWindowMaxCells(8193);
     end, EQueryException);
 end;
 
@@ -312,7 +319,7 @@ begin
     begin
       Q.Compile(TSqlDialect.Sqlite);
     end, EQueryException);
-  Q.WithHints([THint.UpdLock, THint.ReadPast])
+  Q.WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
     .Join(Table('Orders').WithNoLock, 'Users.Id', 'Orders.UserId');
   Sql := Q.Compile.Sql;
   Assert.IsTrue(Sql.Contains('[Users] WITH (UPDLOCK, READPAST)'));
@@ -372,6 +379,15 @@ var
   Q: IQuery;
   R: ISqlResult;
 begin
+  Q := TQuery.Create('Books').UseIndex('IX').IgnoreIndex('Other');
+  Assert.IsTrue(Q.Compile(TSqlDialect.MySql).Sql.EndsWith(
+    'USE INDEX (`IX`) IGNORE INDEX (`Other`)'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.ForceIndex('IX');
+    end, EQueryException);
+  Assert.IsTrue(Q.Compile(TSqlDialect.MySql).Sql.Contains('IGNORE INDEX'));
   Q := TQuery.Create('Books as b').WithHints([
     TMySqlHint.UseIndex(['IX`1', 'IX2'], TMySqlIndexScope.ForJoin),
     TMySqlHint.IgnoreIndex('IX3', TMySqlIndexScope.ForOrderBy),
@@ -379,7 +395,7 @@ begin
   Assert.AreEqual('SELECT * FROM `Books` AS `b` USE INDEX FOR JOIN ' +
     '(`IX``1`, `IX2`) IGNORE INDEX FOR ORDER BY (`IX3`) USE INDEX FOR GROUP BY ()',
     Q.Clone.Compile(TSqlDialect.MySql).Sql);
-  Q.ForceIndex('PRIMARY').Join(Table('Authors as a').IgnoreIndex('IX'),
+  Q.ClearHints.ForceIndex('PRIMARY').Join(Table('Authors as a').IgnoreIndex('IX'),
     'b.AuthorId', 'a.Id').Where('b.Id', 7);
   R := Q.Compile(TSqlDialect.MySql);
   Assert.IsTrue(R.Sql.Contains('`Books` AS `b` FORCE INDEX (`PRIMARY`)'));
@@ -396,6 +412,10 @@ procedure TCompilerClassTests.SqliteIndexHints;
 var
   Q: IQuery;
 begin
+  Assert.AreEqual('SELECT * FROM "Books" NOT INDEXED',
+    TQuery.Create('Books').IndexedBy('IX').NotIndexed.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" INDEXED BY "IX"',
+    TQuery.Create('Books').NotIndexed.IndexedBy('IX').Compile(TSqlDialect.Sqlite).Sql);
   Q := TQuery.Create('Books as b').IndexedBy('IX"Title');
   Assert.AreEqual('SELECT * FROM "Books" AS "b" INDEXED BY "IX""Title"',
     Q.Compile(TSqlDialect.Sqlite).Sql);
@@ -485,14 +505,59 @@ begin
     TQuery.Create('jobs').ForShare(['a"b', 'c']).Compile(TSqlDialect.PostgreSql).Sql);
 end;
 
+procedure TCompilerClassTests.TypedOracleHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books as b').OptimizerHintRaw('ALL_ROWS').OptimizerHints([
+    TOracleHint.FirstRows(5), TOracleHint.Index('b', 'IX"Title'),
+    TOracleHint.Parallel(2)]).OptimizerHintRaw('NO_MERGE');
+  Assert.AreEqual('SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX""Title") PARALLEL(2) ' +
+    'NO_MERGE */ * FROM "Books" "b"', Q.Clone.Compile(TSqlDialect.Oracle).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" "b"',
+    Q.Clone.OptimizerHints([]).Compile(TSqlDialect.Oracle).Sql);
+  Q.OptimizerHints([TOracleHint.AllRows, TOracleHint.Full('b'),
+    TOracleHint.NoIndex('b', 'IX'), TOracleHint.Leading(['b', 'a', 'c']),
+    TOracleHint.UseHash(['a']), TOracleHint.UseNL(['c'])]);
+  Assert.IsTrue(Q.Compile(TSqlDialect.Oracle).Sql.Contains(
+    'ALL_ROWS FULL("b") NO_INDEX("b" "IX") LEADING("b" "a" "c") USE_HASH("a") USE_NL("c")'));
+  Assert.WillRaise(
+    procedure
+    begin
+      TOracleHint.Full('b*/');
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TOracleHint.FirstRows(0);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.SimpleFirebirdPlans;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').PlanIndex('IX_Name');
+  Assert.AreEqual('SELECT * FROM "BOOKS" PLAN ("BOOKS" INDEX ("IX_NAME"))',
+    Q.Compile(TSqlDialect.Firebird).Sql);
+  Q.&From('Books as b').PlanOrder('IX_Id');
+  Assert.IsTrue(Q.Compile(TSqlDialect.Firebird).Sql.EndsWith('PLAN ("B" ORDER "IX_ID")'));
+  Assert.IsTrue(Q.PlanNatural.Compile(TSqlDialect.Firebird).Sql.EndsWith('PLAN ("B" NATURAL)'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Join('Authors', 'b.Id', 'Authors.Id').Compile(TSqlDialect.Firebird);
+    end, EQueryException);
+end;
+
 procedure TCompilerClassTests.OracleOptimizerHints;
 var
   Q: IQuery;
   R: ISqlResult;
   Compiler: ICompiler;
 begin
-  Q := TQuery.Create('Books as b').OptimizerHint('FIRST_ROWS(5)')
-    .OptimizerHint('INDEX("b" "IX_Title")').Distinct.Where('b.Id', 7);
+  Q := TQuery.Create('Books as b').OptimizerHintRaw('FIRST_ROWS(5)')
+    .OptimizerHintRaw('INDEX("b" "IX_Title")').Distinct.Where('b.Id', 7);
   R := Q.Compile(TSqlDialect.Oracle);
   Assert.AreEqual('SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX_Title") */ DISTINCT * ' +
     'FROM "Books" "b" WHERE "b"."Id" = :p0', R.Sql);
@@ -501,7 +566,7 @@ begin
   Compiler.UseLegacyPagination := True;
   Assert.IsTrue(Compiler.Compile(Q.Limit(5)).Sql.StartsWith(
     'SELECT * FROM (SELECT /*+ FIRST_ROWS(5)'));
-  Q := TQuery.Create('Books').OptimizerHint('ALL_ROWS');
+  Q := TQuery.Create('Books').OptimizerHintRaw('ALL_ROWS');
   Assert.IsTrue(Q.Clone.AsInsert(['Id'], [1]).Compile(TSqlDialect.Oracle).Sql
     .StartsWith('INSERT /*+ ALL_ROWS */ INTO'));
   Assert.IsTrue(Q.Clone.AsUpdate(['Id'], [1]).Compile(TSqlDialect.Oracle).Sql
@@ -509,7 +574,7 @@ begin
   Assert.IsTrue(Q.Clone.AsDelete.Compile(TSqlDialect.Oracle).Sql
     .StartsWith('DELETE /*+ ALL_ROWS */ FROM'));
   Assert.AreEqual('SELECT /*+ NO_MERGE */ * FROM (SELECT /*+ ALL_ROWS */ * FROM "Books") "b"',
-    TQuery.Create.&From(Q, 'b').OptimizerHint('NO_MERGE').Compile(TSqlDialect.Oracle).Sql);
+    TQuery.Create.&From(Q, 'b').OptimizerHintRaw('NO_MERGE').Compile(TSqlDialect.Oracle).Sql);
 end;
 
 procedure TCompilerClassTests.FirebirdPlansAndLocks;
@@ -553,7 +618,7 @@ begin
     end).ForOracle(
     function(Source: IQuery): IQuery
     begin
-      Result := Source.OptimizerHint('ALL_ROWS');
+      Result := Source.OptimizerHintRaw('ALL_ROWS');
     end).ForFirebird(
     function(Source: IQuery): IQuery
     begin
@@ -578,7 +643,7 @@ procedure TCompilerClassTests.InvalidStatementDirectives;
   end;
 begin
   Reject(TQuery.Create('t').ForShare, TSqlDialect.Sqlite);
-  Reject(TQuery.Create('t').OptimizerHint('ALL_ROWS'), TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').OptimizerHintRaw('ALL_ROWS'), TSqlDialect.PostgreSql);
   Reject(TQuery.Create('t').Plan(TFirebirdPlan.Natural('t')), TSqlDialect.Oracle);
   Reject(TQuery.Create('t').ForUpdate.Distinct, TSqlDialect.PostgreSql);
   Reject(TQuery.Create('t').ForUpdate.SelectCount('*'), TSqlDialect.PostgreSql);
@@ -601,12 +666,57 @@ begin
   Assert.WillRaise(
     procedure
     begin
-      TQuery.Create('t').OptimizerHint('ALL_ROWS */ SELECT 1');
+      TQuery.Create('t').OptimizerHintRaw('ALL_ROWS */ SELECT 1');
     end, EQueryException);
   Assert.WillRaise(
     procedure
     begin
       TFirebirdPlan.Join([TFirebirdPlan.Natural('t')]);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.AppendAndClearHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').WithNoLock.AddHint(TSqlServerHint.Index('IX'));
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK, INDEX ([IX]))', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books]', Q.Clone.ClearHints.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK, INDEX ([IX]))', Q.Compile.Sql);
+  Q := TQuery.Create.&From(Table('Books').WithNoLock.AddHint(TSqlServerHint.Index('IX')));
+  Assert.IsTrue(Q.Compile.Sql.Contains('NOLOCK, INDEX'));
+  Q := TQuery.Create('Books').ForSqlServer(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.WithNoLock;
+    end);
+  Assert.AreEqual('SELECT * FROM [NewBooks]', Q.Clone.&From('NewBooks').Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK)', Q.Compile.Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      TSqlServerHint.ForceSeek(0, ['Id']);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.VectorSearchHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create.&From(TSqlServerTable.VectorSearch('Docs as d', 'Embedding',
+    '@qv', 'cosine', 'r'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile;
+    end, EQueryException);
+  Assert.AreEqual('SELECT TOP (5) WITH APPROXIMATE * FROM VECTOR_SEARCH(' +
+    'TABLE = [Docs] AS [d], COLUMN = [Embedding], SIMILAR_TO = @qv, METRIC = ''cosine'') ' +
+    'AS [r] WITH (FORCE_ANN_ONLY) ORDER BY [r].[distance]', Q.Limit(5).Compile.Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.OrderBy('Other').Compile;
     end, EQueryException);
 end;
 

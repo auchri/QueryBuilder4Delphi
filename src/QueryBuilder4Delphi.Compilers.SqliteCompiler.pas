@@ -51,6 +51,7 @@ type
     constructor Create(const Name: string);
     function OptionsFor(const Hints: array of ITableHint): ITableOptions;
     function IsNamedTable: Boolean;
+    function GetHints: TArray<ITableHint>;
   end;
 
 constructor TIndexDirective.Create(const Name: string);
@@ -64,6 +65,11 @@ begin
   if Length(Hints) <> 1 then
     raise EQueryException.Create('SQLite accepts one index directive per table');
   Result := Self;
+end;
+
+function TIndexDirective.GetHints: TArray<ITableHint>;
+begin
+  Result := TArray<ITableHint>.Create(Self);
 end;
 
 function TIndexDirective.IsNamedTable: Boolean;

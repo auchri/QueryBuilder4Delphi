@@ -664,8 +664,8 @@ Use `QueryBuilder4Delphi.Query`, `QueryBuilder4Delphi.Query.Core` and
 Q := TQuery.Create('Users').WithNoLock;
 // SELECT * FROM [Users] WITH (NOLOCK)
 
-Q := TQuery.Create('Jobs').WithHints([THint.UpdLock, THint.ReadPast])
-  .Join(Table('Users').WithHints([THint.Index('IX_Users')]),
+Q := TQuery.Create('Jobs').WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
+  .Join(Table('Users').WithHints([TSqlServerHint.Index('IX_Users')]),
     'Jobs.UserId', 'Users.Id');
 ```
 
@@ -692,7 +692,7 @@ Here `Q` is an `IQuery`. Compile the first example for MySQL and the second
 for SQLite.
 
 ```delphi
-Q := TQuery.Create('Books as b').ForceIndex('IX_Title')
+Q := TQuery.Create('Books as b').ForceIndex('IX_Title').IgnoreIndex('IX_Year')
   .Join(Table('Authors as a').IgnoreIndex('IX_Name'), 'b.AuthorId', 'a.Id');
 
 Q := TQuery.Create('Books').IndexedBy('IX_Title').Where('Title', 'Alpha');
@@ -734,15 +734,18 @@ Q := TQuery.Create('jobs as j').Where('j.state', 'ready')
 // LIMIT @p1 FOR UPDATE OF "j" SKIP LOCKED
 ```
 
-**Oracle.** Supply the hint body without delimiters. Use fixed strings.
+**Oracle.** Import `QueryBuilder4Delphi.Compilers.OracleCompiler`.
+Use typed hints for identifiers and numbers. Append trusted hint text
+with `OptimizerHintRaw` when needed.
 
 ```delphi
-Q := TQuery.Create('Books as b').OptimizerHint('FIRST_ROWS(5)')
-  .OptimizerHint('INDEX("b" "IX_Title")').Distinct;
+Q := TQuery.Create('Books as b').OptimizerHints([
+  TOracleHint.FirstRows(5), TOracleHint.Index('b', 'IX_Title')]).Distinct;
 // SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX_Title") */ DISTINCT * FROM "Books" "b"
 ```
 
-**Firebird.** Use a plan node for each table in the join.
+**Firebird.** Use `TQuery.Create('Books').PlanIndex('IX_Title')` for one table.
+Use a plan node for each table in the join.
 
 ```delphi
 Q := TQuery.Create('Jobs as j').Join('Users as u', 'j.Owner', 'u.Id')
@@ -763,7 +766,7 @@ Q := TQuery.Create('Jobs').ForPostgreSql(
   end).ForOracle(
   function(Source: IQuery): IQuery
   begin
-    Result := Source.OptimizerHint('ALL_ROWS');
+    Result := Source.OptimizerHints([TOracleHint.AllRows]);
   end).ForFirebird(
   function(Source: IQuery): IQuery
   begin

@@ -237,13 +237,32 @@ end;
 
 function TFirebirdCompiler.CompilePlan(Query: IQuery): string;
 var
-  C: TClause;
+  C, Source: TClause;
+  Relation, Alias: string;
   Node: IFirebirdPlan;
 begin
   C := Query.GetOne('plan', EngineCode);
   if C = nil then
     Exit('');
-  Node := C.Value.AsType<IFirebirdPlan>;
+  if C.Op = '' then
+    Node := C.Value.AsType<IFirebirdPlan>
+  else
+  begin
+    Source := Query.GetOne('from', EngineCode);
+    if (Source = nil) or (Source.Kind <> ckIdentifier) or Query.HasComponent('join', EngineCode) then
+      raise EQueryException.Create('Use an explicit Firebird plan for multiple tables');
+    SplitAlias(Source.Name, Relation, Alias);
+    if Alias <> '' then
+      Relation := Alias;
+    if C.Op = 'NATURAL' then
+      Node := TFirebirdPlan.Natural(Relation)
+    else if C.Op = 'INDEX' then
+      Node := TFirebirdPlan.Index(Relation, C.Name)
+    else if C.Op = 'ORDER' then
+      Node := TFirebirdPlan.Ordered(Relation, C.Name)
+    else
+      raise EQueryException.Create('Invalid Firebird plan operation');
+  end;
   if not (Node is TPlanNode) then
     raise EQueryException.Create('Invalid Firebird plan');
   Result := ' PLAN ' + (Node as TPlanNode).Render(Self, True);

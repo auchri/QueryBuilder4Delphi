@@ -19,10 +19,12 @@ type
     FOrFlag, FNot: Boolean;
     FComment, FEngineScope, FQueryAlias, FMethod, FJoinType: string;
     FIsDistinct: Boolean;
+    function SingleTablePlan(const Mode, IndexName: string): IQuery;
     function AddDirective(const Component: string; Dialect: TSqlDialect): TClause;
     function AddLock(Dialect: TSqlDialect; const Mode: string;
       const Tables: array of string): IQuery;
     function SetLockWait(const Policy: string): IQuery;
+    function ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
     function GetEngineScope: string;
     procedure PutEngineScope(const Value: string);
     function GetQueryAlias: string;
@@ -327,23 +329,38 @@ type
     /// <summary>Skips locked rows for the preceding PostgreSQL or Firebird lock.</summary>
     /// <returns>This query instance.</returns>
     function SkipLocked: IQuery;
+    /// <summary>Replaces all Oracle hints in the current scope.</summary>
+    /// <param name="Hints">Typed hints from TOracleHint. Empty clears the list.</param>
+    /// <returns>This query instance.</returns>
+    function OptimizerHints(const Hints: array of IOracleHint): IQuery;
+    /// <summary>Uses a Firebird natural scan on the single FROM table.</summary>
+    /// <returns>This query instance.</returns>
+    function PlanNatural: IQuery;
+    /// <summary>Uses an index on the single Firebird FROM table.</summary>
+    /// <param name="IndexName">Unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function PlanIndex(const IndexName: string): IQuery;
+    /// <summary>Traverses an index in order on the single Firebird FROM table.</summary>
+    /// <param name="IndexName">Unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function PlanOrder(const IndexName: string): IQuery;
     /// <summary>Appends an Oracle optimizer hint to the statement block.</summary>
     /// <param name="Hint">Trusted Oracle hint text without comment delimiters. Never pass user input.</param>
     /// <returns>This query instance.</returns>
-    function OptimizerHint(const Hint: string): IQuery;
+    function OptimizerHintRaw(const Hint: string): IQuery;
     /// <summary>Replaces the Firebird access plan in the current scope.</summary>
     /// <param name="AccessPlan">A plan built with TFirebirdPlan.</param>
     /// <returns>This query instance.</returns>
     function Plan(const AccessPlan: IFirebirdPlan): IQuery;
-    /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function UseIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL FORCE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function ForceIndex(const IndexName: string): IQuery;
-    /// <summary>Sets MySQL IGNORE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>This query instance.</returns>
     function IgnoreIndex(const IndexName: string): IQuery;
@@ -357,6 +374,13 @@ type
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
+    /// <summary>Appends a hint to the current FROM source without changing other scopes.</summary>
+    /// <param name="Hint">One hint matching the existing dialect.</param>
+    /// <returns>This query instance.</returns>
+    function AddHint(const Hint: ITableHint): IQuery;
+    /// <summary>Clears the current source's table hints in this scope.</summary>
+    /// <returns>This query instance.</returns>
+    function ClearHints: IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -3821,15 +3845,15 @@ type
 
   /// <summary>Shortcuts for table references used in joins.</summary>
   TTableReferenceHelper = record helper for TTableReference
-    /// <summary>Sets MySQL USE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>A new table reference.</returns>
     function UseIndex(const IndexName: string): TTableReference;
-    /// <summary>Sets MySQL FORCE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>A new table reference.</returns>
     function ForceIndex(const IndexName: string): TTableReference;
-    /// <summary>Sets MySQL IGNORE INDEX on this table, replacing previous hints.</summary>
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
     /// <param name="IndexName">One unquoted index identifier.</param>
     /// <returns>A new table reference.</returns>
     function IgnoreIndex(const IndexName: string): TTableReference;
@@ -3868,17 +3892,17 @@ end;
 
 function TTableReferenceHelper.UseIndex(const IndexName: string): TTableReference;
 begin
-  Result := WithHints([TMySqlHint.UseIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.UseIndex(IndexName));
 end;
 
 function TTableReferenceHelper.ForceIndex(const IndexName: string): TTableReference;
 begin
-  Result := WithHints([TMySqlHint.ForceIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.ForceIndex(IndexName));
 end;
 
 function TTableReferenceHelper.IgnoreIndex(const IndexName: string): TTableReference;
 begin
-  Result := WithHints([TMySqlHint.IgnoreIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.IgnoreIndex(IndexName));
 end;
 
 function TTableReferenceHelper.IndexedBy(const IndexName: string): TTableReference;
@@ -3987,7 +4011,48 @@ begin
   Result := SetLockWait('SKIP LOCKED');
 end;
 
-function TQueryObject.OptimizerHint(const Hint: string): IQuery;
+function TQueryObject.OptimizerHints(const Hints: array of IOracleHint): IQuery;
+var
+  Hint: IOracleHint;
+begin
+  for Hint in Hints do
+    if Hint = nil then
+      raise EQueryException.Create('Missing Oracle hint');
+  Remove('optimizerHint', EngineScope);
+  for Hint in Hints do
+    AddDirective('optimizerHint', TSqlDialect.Oracle).Value := TValue.From<IOracleHint>(Hint);
+  Result := Self;
+end;
+
+function TQueryObject.SingleTablePlan(const Mode, IndexName: string): IQuery;
+var
+  C: TClause;
+begin
+  if (Mode <> 'NATURAL') and (IndexName.Trim.IsEmpty or (IndexName = '*')) then
+    raise EQueryException.Create('Expected a Firebird index name');
+  Remove('plan', EngineScope);
+  C := AddDirective('plan', TSqlDialect.Firebird);
+  C.Op := Mode;
+  C.Name := IndexName;
+  Result := Self;
+end;
+
+function TQueryObject.PlanNatural: IQuery;
+begin
+  Result := SingleTablePlan('NATURAL', '');
+end;
+
+function TQueryObject.PlanIndex(const IndexName: string): IQuery;
+begin
+  Result := SingleTablePlan('INDEX', IndexName);
+end;
+
+function TQueryObject.PlanOrder(const IndexName: string): IQuery;
+begin
+  Result := SingleTablePlan('ORDER', IndexName);
+end;
+
+function TQueryObject.OptimizerHintRaw(const Hint: string): IQuery;
 begin
   if Hint.Trim.IsEmpty or Hint.Contains('/*') or Hint.Contains('*/') or
     Hint.Contains(#0) then
@@ -4007,17 +4072,17 @@ end;
 
 function TQueryObject.UseIndex(const IndexName: string): IQuery;
 begin
-  Result := WithHints([TMySqlHint.UseIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.UseIndex(IndexName));
 end;
 
 function TQueryObject.ForceIndex(const IndexName: string): IQuery;
 begin
-  Result := WithHints([TMySqlHint.ForceIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.ForceIndex(IndexName));
 end;
 
 function TQueryObject.IgnoreIndex(const IndexName: string): IQuery;
 begin
-  Result := WithHints([TMySqlHint.IgnoreIndex(IndexName)]);
+  Result := AddHint(TMySqlHint.IgnoreIndex(IndexName));
 end;
 
 function TQueryObject.IndexedBy(const IndexName: string): IQuery;
@@ -4032,15 +4097,30 @@ end;
 
 function TTableReferenceHelper.WithNoLock: TTableReference;
 begin
-  Result := WithHints([THint.NoLock]);
+  Result := AddHint(TSqlServerHint.NoLock);
 end;
 
 function TQueryObject.WithNoLock: IQuery;
 begin
-  Result := WithHints([THint.NoLock]);
+  Result := AddHint(TSqlServerHint.NoLock);
+end;
+
+function TQueryObject.AddHint(const Hint: ITableHint): IQuery;
+begin
+  Result := ApplyHints([Hint], True);
+end;
+
+function TQueryObject.ClearHints: IQuery;
+begin
+  Result := WithHints([]);
 end;
 
 function TQueryObject.WithHints(const Hints: array of ITableHint): IQuery;
+begin
+  Result := ApplyHints(Hints, False);
+end;
+
+function TQueryObject.ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
 var
   Source: TClause;
   Ref: TTableReference;
@@ -4050,7 +4130,18 @@ begin
     raise EQueryException.Create('WithHints requires a named FROM table');
   Ref := TTableReference.Named(Source.Name);
   Ref.Options := Source.TableOptions;
-  Result := &From(Ref.WithHints(Hints));
+  if Append then
+    Ref := Ref.AddHint(Hints[0])
+  else
+    Ref := Ref.WithHints(Hints);
+  if Source.Engine <> EngineScope then
+  begin
+    Source := Add('from', ckIdentifier);
+    Source.Name := Ref.Name;
+    Source.InheritsSource := True;
+  end;
+  Source.TableOptions := Ref.Options;
+  Result := Self;
 end;
 
 class function TQuery.Create(const Table, Comment: string): IQuery;
@@ -4208,8 +4299,8 @@ var
   I: Integer;
 begin
   for I := FClauses.Count - 1 downto 0 do
-    if (FClauses[I].Component = Component) and (FClauses[I].Engine = Engine)
-    then
+    if (FClauses[I].Component = Component) and
+      ((FClauses[I].Engine = Engine) or ((Engine = '') and FClauses[I].InheritsSource)) then
       FClauses.Delete(I);
 end;
 
@@ -4261,7 +4352,8 @@ begin
     E := EngineScope;
   for I := FClauses.Count - 1 downto 0 do
     if (FClauses[I].Component = Component) and
-      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E)) then
+      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E) or
+      FClauses[I].InheritsSource) then
       FClauses.Delete(I);
   Result := Self;
 end;

@@ -301,8 +301,9 @@ NOLOCK allows dirty reads, including changes that later roll back. For other
 hints, import `QueryBuilder4Delphi.Compilers.SqlServerCompiler` and pass an
 ordered array to `WithHints`. See [examples](EXAMPLES.md#sql-server-table-hints).
 
-Each call replaces the hint list on the current named FROM source.
-`WithHints([])` clears the list. Replacing the source also replaces its hints.
+`WithHints` replaces the list. `AddHint` and `WithNoLock` append to it.
+`ClearHints` and `WithHints([])` clear it. These methods work on the query
+and on `Table(...)` references.
 A raw expression, derived table, missing source or bulk rowset raises
 `EQueryException`. A JOIN has its own table reference and receives no
 implicit hints. Use `Table('Users as u').WithNoLock` or
@@ -311,18 +312,24 @@ implicit hints. Use `Table('Users as u').WithNoLock` or
 An explicit hint requires a compiler that understands its options. Compiling
 an unscoped SQL Server hint for SQLite raises `EQueryException` before execution.
 Use `ForSqlServer` to keep an unhinted default source for other dialects.
-The callback copies the effective table name and alias into that scope at
-the time of the call. Set the shared source first.
+Replacing the shared FROM removes hints inherited from that source in every
+scope. An explicit dialect-specific FROM stays independent.
 
-| THint factories | Arguments |
+| TSqlServerHint factories | Arguments |
 | --- | --- |
 | NoLock, HoldLock, UpdLock, XLock, RowLock, PagLock, TabLock, TabLockX, NoWait, ReadPast | None |
 | ReadCommitted, ReadCommittedLock, ReadUncommitted, RepeatableRead, Serializable, Snapshot | None |
-| NoExpand, ForceScan, ForceAnnOnly | None |
+| NoExpand, ForceScan | None |
 | Index | A name, numeric ID, array of names or array of IDs |
-| ForceSeek | None, or an index name or ID and an ordered array of leading key names |
+| ForceSeek | None, or an index name or positive ID and an ordered array of leading key names |
 | SpatialWindowMaxCells | Integer from 1 to 8192 |
 | KeepIdentity, KeepDefaults, IgnoreConstraints, IgnoreTriggers | INSERT target with a direct `TSqlServerTable.Bulk(Path, FormatFile, Alias)` SELECT source |
+
+Use `TSqlServerTable.VectorSearch('Docs as d', 'Embedding', '@qv', 'cosine', 'r')`
+as the FROM source with `Limit(N)` for FORCE_ANN_ONLY. This specialized source
+emits TOP (N) WITH APPROXIMATE and orders by distance. Supply an existing
+server-side vector variable. The feature requires a compatible service and
+vector index. See [VECTOR_SEARCH](https://learn.microsoft.com/en-us/sql/t-sql/functions/vector-search-transact-sql).
 
 Pass unquoted index and column names. The compiler emits delimited identifiers
 and adds no bindings for hints. It rejects duplicate hints, conflicting lock
@@ -339,8 +346,9 @@ payloads to the inherited method so unsupported options fail explicitly.
 ### MySQL and SQLite index selection
 
 Use the following methods on a query with a named FROM source or on
-`Table('Books as b')` for a JOIN. Pass unquoted index names. Each call
-replaces the full hint list on that reference. Use `WithHints([])` to clear it.
+`Table('Books as b')` for a JOIN. Pass unquoted index names. MySQL shortcuts append
+compatible hints in order. SQLite shortcuts replace the previous directive.
+Use `WithHints` to replace the entire list or `ClearHints` to remove it.
 
 | Dialect | Methods | Supported statements |
 | --- | --- | --- |
@@ -380,15 +388,20 @@ after pagination. `NoWait` or `SkipLocked` applies to the most recent
 lock in the same scope. Choose at most one policy per lock. See the
 [PostgreSQL locking clause](https://www.postgresql.org/docs/current/sql-select.html#SQL-FOR-UPDATE-SHARE).
 
-**Oracle.** `OptimizerHint('FIRST_ROWS(10)')` takes trusted hint text.
-Repeated calls form a single `/*+ ... */` comment immediately after
-SELECT, INSERT, UPDATE or DELETE. An inner query keeps its own hints,
-including when legacy pagination wraps it. Empty text and comment delimiters
-are rejected. Never interpolate user input. Match identifiers to the emitted
-aliases, including quotes and case. Oracle can ignore unsupported or
-conflicting [optimizer hints](https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/Comments.html).
+**Oracle.** Import `QueryBuilder4Delphi.Compilers.OracleCompiler`.
+`OptimizerHints([...])` replaces the hints in the current scope.
+Use `TOracleHint.AllRows`, `FirstRows`, `Full`, `Index`, `NoIndex`, `Parallel`,
+`Leading`, `UseHash` and `UseNL` with unquoted names matching the exact case
+of the emitted identifiers. Use the alias for an aliased table.
+`OptimizerHints([])` clears the list. `OptimizerHintRaw('NO_MERGE')` appends
+trusted hint text without comment delimiters. Never interpolate user input.
+Each SELECT, INSERT, UPDATE or DELETE block gets one hint comment, including
+the inner SELECT of legacy pagination. Oracle may ignore conflicting
+[optimizer hints](https://docs.oracle.com/en/database/oracle/oracle-database/21/sqlrf/Comments.html).
 
-**Firebird.** Import `QueryBuilder4Delphi.Compilers.FirebirdCompiler`.
+**Firebird.** `PlanNatural`, `PlanIndex('IX_Name')` and `PlanOrder('IX_Name')`
+resolve the name or alias of the single FROM table when compiling.
+For joins use an explicit plan. Import `QueryBuilder4Delphi.Compilers.FirebirdCompiler`.
 `Plan` replaces the plan in the current scope on SELECT, UPDATE or DELETE.
 For INSERT SELECT, put the plan on the source query. Build nodes with
 `TFirebirdPlan` using table aliases and unquoted index names. The Firebird
