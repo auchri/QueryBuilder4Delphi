@@ -24,7 +24,8 @@ type
     function AddLock(Dialect: TSqlDialect; const Mode: string;
       const Tables: array of string): IQuery;
     function SetLockWait(const Policy: string): IQuery;
-    function ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
+    type THintMode = (hmReplace, hmAppend, hmOptional);
+    function ApplyHints(const Hints: array of ITableHint; Mode: THintMode): IQuery;
     function GetEngineScope: string;
     procedure PutEngineScope(const Value: string);
     function GetQueryAlias: string;
@@ -381,6 +382,10 @@ type
     /// <summary>Clears the current source's table hints in this scope.</summary>
     /// <returns>This query instance.</returns>
     function ClearHints: IQuery;
+    /// <summary>Replaces table hints with optional hints grouped by dialect.</summary>
+    /// <param name="Hints">Each compiler uses its own hints only. An empty list clears them.</param>
+    /// <returns>This query instance.</returns>
+    function ForHints(const Hints: array of ITableHint): IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -4107,7 +4112,7 @@ end;
 
 function TQueryObject.AddHint(const Hint: ITableHint): IQuery;
 begin
-  Result := ApplyHints([Hint], True);
+  Result := ApplyHints([Hint], hmAppend);
 end;
 
 function TQueryObject.ClearHints: IQuery;
@@ -4117,10 +4122,15 @@ end;
 
 function TQueryObject.WithHints(const Hints: array of ITableHint): IQuery;
 begin
-  Result := ApplyHints(Hints, False);
+  Result := ApplyHints(Hints, hmReplace);
 end;
 
-function TQueryObject.ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
+function TQueryObject.ForHints(const Hints: array of ITableHint): IQuery;
+begin
+  Result := ApplyHints(Hints, hmOptional);
+end;
+
+function TQueryObject.ApplyHints(const Hints: array of ITableHint; Mode: THintMode): IQuery;
 var
   Source: TClause;
   Ref: TTableReference;
@@ -4130,10 +4140,11 @@ begin
     raise EQueryException.Create('WithHints requires a named FROM table');
   Ref := TTableReference.Named(Source.Name);
   Ref.Options := Source.TableOptions;
-  if Append then
-    Ref := Ref.AddHint(Hints[0])
-  else
-    Ref := Ref.WithHints(Hints);
+  case Mode of
+    hmAppend: Ref := Ref.AddHint(Hints[0]);
+    hmOptional: Ref := Ref.ForHints(Hints);
+    hmReplace: Ref := Ref.WithHints(Hints);
+  end;
   if Source.Engine <> EngineScope then
   begin
     Source := Add('from', ckIdentifier);

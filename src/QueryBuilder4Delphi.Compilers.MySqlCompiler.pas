@@ -83,6 +83,7 @@ type
   public
     constructor Create(const Action: string; const Names: array of string;
       Scope: TMySqlIndexScope);
+    function EngineCode: string;
     function OptionsFor(const Hints: array of ITableHint): ITableOptions;
   end;
 
@@ -111,6 +112,11 @@ begin
       raise EQueryException.Create('Expected a MySQL index name');
     FNames[I] := Names[I];
   end;
+end;
+
+function TIndexDirective.EngineCode: string;
+begin
+  Result := TSqlDialect.MySql.EngineCode;
 end;
 
 function TIndexDirective.OptionsFor(const Hints: array of ITableHint): ITableOptions;

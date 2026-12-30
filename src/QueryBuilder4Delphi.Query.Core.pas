@@ -34,6 +34,9 @@ type
   /// <summary>Dialect-specific hint that can assemble a table options payload.</summary>
   ITableHint = interface
     ['{938563EC-E8C6-41C5-9D8F-E6B4FF57C582}']
+    /// <summary>Identifies the compiler for an optional hint.</summary>
+    /// <returns>Target engine code.</returns>
+    function EngineCode: string;
     /// <summary>Combines hints of the same dialect.</summary>
     /// <param name="Hints">Complete ordered set including this hint.</param>
     /// <returns>Immutable table options.</returns>
@@ -53,6 +56,10 @@ type
     /// <summary>Removes the hints on this reference.</summary>
     /// <returns>A plain table reference.</returns>
     function ClearHints: TTableReference;
+    /// <summary>Returns a copy with optional hints grouped by dialect.</summary>
+    /// <param name="Hints">Each compiler applies only the hints targeting its engine.</param>
+    /// <returns>A new table reference.</returns>
+    function ForHints(const Hints: array of ITableHint): TTableReference;
     /// <summary>Returns a copy with the given hints.</summary>
     /// <param name="Hints">Ordered hints from one dialect.</param>
     /// <returns>A new table reference.</returns>
@@ -596,6 +603,10 @@ type
     Columns: TArray<string>;
     /// <summary>Retained nested query for subqueries, joins, groups, CTEs, or set operations.</summary>
     Query: IQuery;
+    /// <summary>Resolves optional hints while preserving strict options.</summary>
+    /// <param name="Engine">Target compiler engine code.</param>
+    /// <returns>Options for this engine or nil for an unhinted source.</returns>
+    function OptionsForEngine(const Engine: string): ITableOptions;
     /// <summary>Copies this low-level clause and recursively clones its nested query.</summary>
     /// <returns>A caller-owned TClause; transfer it to an owning clause list or free it.</returns>
     /// <remarks>Arrays are copied; TValue object references remain shared and non-owning.</remarks>
@@ -948,6 +959,10 @@ type
     /// <summary>Clears the current source's table hints in this scope.</summary>
     /// <returns>This query instance.</returns>
     function ClearHints: IQuery;
+    /// <summary>Replaces table hints with optional hints grouped by dialect.</summary>
+    /// <param name="Hints">Each compiler uses its own hints only. An empty list clears them.</param>
+    /// <returns>This query instance.</returns>
+    function ForHints(const Hints: array of ITableHint): IQuery;
     /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
     /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
     /// <returns>This query instance.</returns>
@@ -4663,6 +4678,85 @@ constructor ColumnAttribute.Create(const AName: string);
 begin
   inherited Create;
   Name := AName;
+end;
+
+type
+  TOptionalHints = class(TInterfacedObject, ITableOptions)
+  private
+    FByEngine: TDictionary<string, ITableOptions>;
+  public
+    constructor Create(const Hints: array of ITableHint);
+    destructor Destroy; override;
+    function GetHints: TArray<ITableHint>;
+    function IsNamedTable: Boolean;
+  end;
+
+constructor TOptionalHints.Create(const Hints: array of ITableHint);
+var
+  Hint: ITableHint;
+  Items: TArray<ITableHint>;
+  Groups: TDictionary<string, TArray<ITableHint>>;
+  Engine: string;
+begin
+  inherited Create;
+  FByEngine := TDictionary<string, ITableOptions>.Create;
+  Groups := TDictionary<string, TArray<ITableHint>>.Create;
+  try
+    for Hint in Hints do
+    begin
+      if Hint = nil then
+        raise EQueryException.Create('Missing optional table hint');
+      Engine := Hint.EngineCode;
+      if Engine = '' then
+        raise EQueryException.Create('Optional hints require an engine code');
+      if not Groups.TryGetValue(Engine, Items) then
+        Items := nil;
+      SetLength(Items, Length(Items) + 1);
+      Items[High(Items)] := Hint;
+      Groups.AddOrSetValue(Engine, Items);
+    end;
+    for Engine in Groups.Keys do
+    begin
+      Items := Groups[Engine];
+      FByEngine.Add(Engine, Items[0].OptionsFor(Items));
+    end;
+  finally
+    Groups.Free;
+  end;
+end;
+
+destructor TOptionalHints.Destroy;
+begin
+  FByEngine.Free;
+  inherited;
+end;
+
+function TOptionalHints.IsNamedTable: Boolean;
+begin
+  Result := True;
+end;
+
+function TOptionalHints.GetHints: TArray<ITableHint>;
+begin
+  raise EQueryException.Create('Use ClearHints before appending strict hints to ForHints');
+end;
+
+function TClause.OptionsForEngine(const Engine: string): ITableOptions;
+begin
+  if TableOptions is TOptionalHints then
+  begin
+    if not (TableOptions as TOptionalHints).FByEngine.TryGetValue(Engine, Result) then
+      Result := nil;
+  end
+  else
+    Result := TableOptions;
+end;
+
+function TTableReference.ForHints(const Hints: array of ITableHint): TTableReference;
+begin
+  Result := ClearHints;
+  if Length(Hints) <> 0 then
+    Result.Options := TOptionalHints.Create(Hints);
 end;
 
 function TTableReference.AddHint(const Hint: ITableHint): TTableReference;

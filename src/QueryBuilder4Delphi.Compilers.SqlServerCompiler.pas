@@ -12,6 +12,9 @@ type
     FKeyword, FArguments: string;
     class function Token(const Keyword: string; const Arguments: string = ''): ITableHint; static;
   public
+    /// <summary>Identifies the target of an optional table hint.</summary>
+    /// <returns>The SQL Server engine code.</returns>
+    function EngineCode: string;
     /// <summary>Builds immutable SQL Server options for one table.</summary>
     /// <param name="Hints">Ordered SQL Server hints.</param>
     /// <returns>Payload for the SQL Server compiler.</returns>
@@ -410,6 +413,11 @@ class function TSqlServerTable.Create(const Table: string;
   const Hints: array of ITableHint): TTableReference;
 begin
   Result := TTableReference.Named(Table).WithHints(Hints);
+end;
+
+function TSqlServerHint.EngineCode: string;
+begin
+  Result := TSqlDialect.MSSql.EngineCode;
 end;
 
 function TSqlServerHint.OptionsFor(const Hints: array of ITableHint): ITableOptions;
