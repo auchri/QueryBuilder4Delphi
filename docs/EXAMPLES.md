@@ -655,6 +655,36 @@ execution returns an IQueryResult with HasResultSet=False and RowsAffected.
 ReturnId-based identity batches are not supported by execution. Joined writes
 are supported only by the SQL Server and MySQL compilers.
 
+### SQL Server table hints
+
+Use `QueryBuilder4Delphi.Query`, `QueryBuilder4Delphi.Query.Core` and
+`QueryBuilder4Delphi.Compilers.SqlServerCompiler`. Here `Q` is an `IQuery`.
+
+```delphi
+Q := TQuery.Create('Users').WithNoLock;
+// SELECT * FROM [Users] WITH (NOLOCK)
+
+Q := TQuery.Create('Jobs').WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
+  .Join(Table('Users').WithHints([TSqlServerHint.Index('IX_Users')]),
+    'Jobs.UserId', 'Users.Id');
+```
+
+A direct hint applies whenever the query is compiled. To share the same
+query with SQLite, scope the hint to SQL Server.
+
+```delphi
+Q := TQuery.Create('Users').ForSqlServer(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.WithNoLock;
+  end);
+// Q.Compile.Sql                     SELECT * FROM [Users] WITH (NOLOCK)
+// Q.Compile(TSqlDialect.Sqlite).Sql SELECT * FROM "Users"
+```
+
+Use NOLOCK only when dirty reads are acceptable.
+See the [hint list and restrictions](API.md#sql-server-table-hints).
+
 ## SQL compilation
 
 | Type | Responsibility |

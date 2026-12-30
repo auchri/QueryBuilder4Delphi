@@ -19,6 +19,7 @@ type
     FOrFlag, FNot: Boolean;
     FComment, FEngineScope, FQueryAlias, FMethod, FJoinType: string;
     FIsDistinct: Boolean;
+    function ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
     function GetEngineScope: string;
     procedure PutEngineScope(const Value: string);
     function GetQueryAlias: string;
@@ -286,10 +287,28 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
+    /// <returns>This query instance.</returns>
+    function WithNoLock: IQuery;
+    /// <summary>Appends a hint to the current FROM source without changing other scopes.</summary>
+    /// <param name="Hint">One hint matching the existing dialect.</param>
+    /// <returns>This query instance.</returns>
+    function AddHint(const Hint: ITableHint): IQuery;
+    /// <summary>Clears the current source's table hints in this scope.</summary>
+    /// <returns>This query instance.</returns>
+    function ClearHints: IQuery;
+    /// <summary>Sets the complete hint list on the current FROM identifier in this scope.</summary>
+    /// <param name="Hints">Ordered hints from a single dialect. An empty list clears hints.</param>
+    /// <returns>This query instance.</returns>
+    function WithHints(const Hints: array of ITableHint): IQuery;
     /// <summary>Replaces the FROM source in this engine scope with a table identifier.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <returns>This query instance, modified in place.</returns>
     function &From(const Table: string): IQuery; overload;
+    /// <summary>Replaces the FROM source in this engine scope with a table identifier.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    function &From(const Table: TTableReference): IQuery; overload;
     /// <summary>Replaces the FROM source in this engine scope with a cloned subquery.</summary>
     /// <param name="Query">
     /// Non-nil query to clone; subsequent changes to the source do not change this clause.
@@ -449,6 +468,17 @@ type
     /// <returns>This query instance, modified in place.</returns>
     function Join(const Table, First, Second: string; const Op: string = '=';
       const JoinType: string = 'inner join'): IQuery; overload;
+    /// <summary>Appends a JOIN comparing two columns.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="First">Left column identifier, quoted by the compiler.</param>
+    /// <param name="Second">
+    /// Right column identifier, quoted by the compiler rather than bound as a value.
+    /// </param>
+    /// <param name="Op">Comparison operator accepted by the compiler whitelist.</param>
+    /// <param name="JoinType">Join SQL keyword sequence, such as inner join or left join.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    function Join(const Table: TTableReference; const First, Second: string; const Op: string = '=';
+      const JoinType: string = 'inner join'): IQuery; overload;
     /// <summary>Appends a JOIN with callback-defined ON predicates.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <param name="Callback">
@@ -462,6 +492,20 @@ type
     /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
     /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
     function Join(const Table: string; const Callback: TQueryCallback;
+      const JoinType: string = 'inner join'): IQuery; overload;
+    /// <summary>Appends a JOIN with callback-defined ON predicates.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="Callback">
+    /// Called immediately with a new query in the current engine scope; must return that same query.
+    /// </param>
+    /// <param name="JoinType">Join SQL keyword sequence, such as inner join or left join.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>
+    /// Callback predicates become a parenthesized ON group; configure column comparisons with On/OrOn.
+    /// </remarks>
+    /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
+    /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
+    function Join(const Table: TTableReference; const Callback: TQueryCallback;
       const JoinType: string = 'inner join'): IQuery; overload;
     /// <summary>Appends a JOIN to a cloned subquery with callback-defined ON predicates.</summary>
     /// <param name="Query">
@@ -490,6 +534,17 @@ type
     /// <remarks>Unmatched left source rows are retained.</remarks>
     function LeftJoin(const Table, First, Second: string;
       const Op: string = '='): IQuery; overload;
+    /// <summary>Appends a LEFT JOIN comparing two columns.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="First">Left column identifier, quoted by the compiler.</param>
+    /// <param name="Second">
+    /// Right column identifier, quoted by the compiler rather than bound as a value.
+    /// </param>
+    /// <param name="Op">Comparison operator accepted by the compiler whitelist.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>Unmatched left source rows are retained.</remarks>
+    function LeftJoin(const Table: TTableReference; const First, Second: string;
+      const Op: string = '='): IQuery; overload;
     /// <summary>Appends a LEFT JOIN with callback-defined ON predicates.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <param name="Callback">
@@ -503,6 +558,20 @@ type
     /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
     /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
     function LeftJoin(const Table: string; const Callback: TQueryCallback)
+      : IQuery; overload;
+    /// <summary>Appends a LEFT JOIN with callback-defined ON predicates.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="Callback">
+    /// Called immediately with a new query in the current engine scope; must return that same query.
+    /// </param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>
+    /// Callback predicates become a parenthesized ON group; configure column comparisons with On/OrOn.
+    /// Unmatched left source rows are retained.
+    /// </remarks>
+    /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
+    /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
+    function LeftJoin(const Table: TTableReference; const Callback: TQueryCallback)
       : IQuery; overload;
     /// <summary>Appends a LEFT JOIN to a cloned subquery with callback-defined ON predicates.</summary>
     /// <param name="Query">
@@ -533,6 +602,19 @@ type
     /// </remarks>
     function RightJoin(const Table, First, Second: string;
       const Op: string = '='): IQuery; overload;
+    /// <summary>Appends a RIGHT JOIN comparing two columns.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="First">Left column identifier, quoted by the compiler.</param>
+    /// <param name="Second">
+    /// Right column identifier, quoted by the compiler rather than bound as a value.
+    /// </param>
+    /// <param name="Op">Comparison operator accepted by the compiler whitelist.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>
+    /// Database support depends on the selected dialect/server. Unmatched right source rows are retained.
+    /// </remarks>
+    function RightJoin(const Table: TTableReference; const First, Second: string;
+      const Op: string = '='): IQuery; overload;
     /// <summary>Appends a RIGHT JOIN with callback-defined ON predicates.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <param name="Callback">
@@ -546,6 +628,20 @@ type
     /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
     /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
     function RightJoin(const Table: string; const Callback: TQueryCallback)
+      : IQuery; overload;
+    /// <summary>Appends a RIGHT JOIN with callback-defined ON predicates.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <param name="Callback">
+    /// Called immediately with a new query in the current engine scope; must return that same query.
+    /// </param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>
+    /// Database support depends on the selected dialect/server. Callback predicates become a parenthesized ON
+    /// group; configure column comparisons with On/OrOn. Unmatched right source rows are retained.
+    /// </remarks>
+    /// <exception cref="EArgumentNilException">Callback is not assigned.</exception>
+    /// <exception cref="EQueryException">Callback returns another query or nil.</exception>
+    function RightJoin(const Table: TTableReference; const Callback: TQueryCallback)
       : IQuery; overload;
     /// <summary>Appends a RIGHT JOIN to a cloned subquery with callback-defined ON predicates.</summary>
     /// <param name="Query">
@@ -566,7 +662,11 @@ type
     /// <summary>Appends a CROSS JOIN without ON predicates.</summary>
     /// <param name="Table">Table name, optionally qualified and with an explicit AS alias.</param>
     /// <returns>This query instance, modified in place.</returns>
-    function CrossJoin(const Table: string): IQuery;
+    function CrossJoin(const Table: string): IQuery; overload;
+    /// <summary>Appends a CROSS JOIN without ON predicates.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    function CrossJoin(const Table: TTableReference): IQuery; overload;
     /// <summary>Adds an AND-connected column comparison to a join query.</summary>
     /// <param name="First">Left column identifier, quoted by the compiler.</param>
     /// <param name="Second">
@@ -592,6 +692,11 @@ type
     /// <returns>This query instance, modified in place.</returns>
     /// <remarks>Alias of From; use inside a join-model callback.</remarks>
     function JoinWith(const Table: string): IQuery; overload;
+    /// <summary>Replaces the join source with a table identifier.</summary>
+    /// <param name="Table">Table reference with optional dialect-specific options.</param>
+    /// <returns>This query instance, modified in place.</returns>
+    /// <remarks>Alias of From; use inside a join-model callback.</remarks>
+    function JoinWith(const Table: TTableReference): IQuery; overload;
     /// <summary>Replaces the join source with a cloned subquery.</summary>
     /// <param name="Query">
     /// Non-nil query to clone; subsequent changes to the source do not change this clause.
@@ -3654,13 +3759,80 @@ type
       : IQuery; static;
   end;
 
+  /// <summary>Shortcuts for table references used in joins.</summary>
+  TTableReferenceHelper = record helper for TTableReference
+    /// <summary>Applies SQL Server NOLOCK to this table only.</summary>
+    /// <returns>A new table reference.</returns>
+    function WithNoLock: TTableReference;
+  end;
+
+/// <summary>Creates a table reference suitable for joins.</summary>
+/// <param name="Name">Table identifier with optional AS alias.</param>
+/// <returns>A table reference without hints.</returns>
+function Table(const Name: string): TTableReference;
+
 implementation
 
 uses
   System.StrUtils, QueryBuilder4Delphi.Query.Writes,
   QueryBuilder4Delphi.Query.DataMapper,
   QueryBuilder4Delphi.Compilers.Compiler,
-  QueryBuilder4Delphi.Compilers.Factory;
+  QueryBuilder4Delphi.Compilers.Factory,
+  QueryBuilder4Delphi.Compilers.SqlServerCompiler;
+
+function Table(const Name: string): TTableReference;
+begin
+  Result := TTableReference.Named(Name);
+end;
+
+function TTableReferenceHelper.WithNoLock: TTableReference;
+begin
+  Result := AddHint(TSqlServerHint.NoLock);
+end;
+
+function TQueryObject.WithNoLock: IQuery;
+begin
+  Result := AddHint(TSqlServerHint.NoLock);
+end;
+
+function TQueryObject.AddHint(const Hint: ITableHint): IQuery;
+begin
+  Result := ApplyHints([Hint], True);
+end;
+
+function TQueryObject.ClearHints: IQuery;
+begin
+  Result := WithHints([]);
+end;
+
+function TQueryObject.WithHints(const Hints: array of ITableHint): IQuery;
+begin
+  Result := ApplyHints(Hints, False);
+end;
+
+function TQueryObject.ApplyHints(const Hints: array of ITableHint; Append: Boolean): IQuery;
+var
+  Source: TClause;
+  Ref: TTableReference;
+begin
+  Source := GetOne('from', EngineScope);
+  if (Source = nil) or (Source.Kind <> ckIdentifier) then
+    raise EQueryException.Create('WithHints requires a named FROM table');
+  Ref := TTableReference.Named(Source.Name);
+  Ref.Options := Source.TableOptions;
+  if Append then
+    Ref := Ref.AddHint(Hints[0])
+  else
+    Ref := Ref.WithHints(Hints);
+  if Source.Engine <> EngineScope then
+  begin
+    Source := Add('from', ckIdentifier);
+    Source.Name := Ref.Name;
+    Source.InheritsSource := True;
+  end;
+  Source.TableOptions := Ref.Options;
+  Result := Self;
+end;
 
 class function TQuery.Create(const Table, Comment: string): IQuery;
 begin
@@ -3817,8 +3989,8 @@ var
   I: Integer;
 begin
   for I := FClauses.Count - 1 downto 0 do
-    if (FClauses[I].Component = Component) and (FClauses[I].Engine = Engine)
-    then
+    if (FClauses[I].Component = Component) and
+      ((FClauses[I].Engine = Engine) or ((Engine = '') and FClauses[I].InheritsSource)) then
       FClauses.Delete(I);
 end;
 
@@ -3870,7 +4042,8 @@ begin
     E := EngineScope;
   for I := FClauses.Count - 1 downto 0 do
     if (FClauses[I].Component = Component) and
-      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E)) then
+      ((E = '') or (FClauses[I].Engine = '') or (FClauses[I].Engine = E) or
+      FClauses[I].InheritsSource) then
       FClauses.Delete(I);
   Result := Self;
 end;
@@ -3992,8 +4165,17 @@ end;
 
 function TQueryObject.&From(const Table: string): IQuery;
 begin
+  Result := &From(TTableReference.Named(Table));
+end;
+
+function TQueryObject.&From(const Table: TTableReference): IQuery;
+var
+  C: TClause;
+begin
   Remove('from', EngineScope);
-  Add('from', ckIdentifier).Name := Table;
+  C := Add('from', ckIdentifier);
+  C.Name := Table.Name;
+  C.TableOptions := Table.Options;
   Result := Self;
 end;
 
@@ -4147,6 +4329,12 @@ end;
 
 function TQueryObject.Join(const Table, First, Second, Op,
   JoinType: string): IQuery;
+begin
+  Result := Join(TTableReference.Named(Table), First, Second, Op, JoinType);
+end;
+
+function TQueryObject.Join(const Table: TTableReference; const First, Second, Op,
+  JoinType: string): IQuery;
 var
   C: TClause;
 begin
@@ -4157,6 +4345,12 @@ begin
 end;
 
 function TQueryObject.Join(const Table: string; const Callback: TQueryCallback;
+  const JoinType: string): IQuery;
+begin
+  Result := Join(TTableReference.Named(Table), Callback, JoinType);
+end;
+
+function TQueryObject.Join(const Table: TTableReference; const Callback: TQueryCallback;
   const JoinType: string): IQuery;
 var
   C: TClause;
@@ -4194,10 +4388,21 @@ end;
 
 function TQueryObject.LeftJoin(const Table, First, Second, Op: string): IQuery;
 begin
+  Result := LeftJoin(TTableReference.Named(Table), First, Second, Op);
+end;
+
+function TQueryObject.LeftJoin(const Table: TTableReference; const First, Second, Op: string): IQuery;
+begin
   Result := Join(Table, First, Second, Op, 'left join');
 end;
 
 function TQueryObject.LeftJoin(const Table: string;
+  const Callback: TQueryCallback): IQuery;
+begin
+  Result := LeftJoin(TTableReference.Named(Table), Callback);
+end;
+
+function TQueryObject.LeftJoin(const Table: TTableReference;
   const Callback: TQueryCallback): IQuery;
 begin
   Result := Join(Table, Callback, 'left join');
@@ -4211,10 +4416,21 @@ end;
 
 function TQueryObject.RightJoin(const Table, First, Second, Op: string): IQuery;
 begin
+  Result := RightJoin(TTableReference.Named(Table), First, Second, Op);
+end;
+
+function TQueryObject.RightJoin(const Table: TTableReference; const First, Second, Op: string): IQuery;
+begin
   Result := Join(Table, First, Second, Op, 'right join');
 end;
 
 function TQueryObject.RightJoin(const Table: string;
+  const Callback: TQueryCallback): IQuery;
+begin
+  Result := RightJoin(TTableReference.Named(Table), Callback);
+end;
+
+function TQueryObject.RightJoin(const Table: TTableReference;
   const Callback: TQueryCallback): IQuery;
 begin
   Result := Join(Table, Callback, 'right join');
@@ -4227,6 +4443,11 @@ begin
 end;
 
 function TQueryObject.CrossJoin(const Table: string): IQuery;
+begin
+  Result := CrossJoin(TTableReference.Named(Table));
+end;
+
+function TQueryObject.CrossJoin(const Table: TTableReference): IQuery;
 var
   C: TClause;
 begin
@@ -4246,6 +4467,11 @@ begin
 end;
 
 function TQueryObject.JoinWith(const Table: string): IQuery;
+begin
+  Result := JoinWith(TTableReference.Named(Table));
+end;
+
+function TQueryObject.JoinWith(const Table: TTableReference): IQuery;
 begin
   Result := &From(Table);
 end;

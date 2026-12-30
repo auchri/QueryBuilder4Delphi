@@ -20,6 +20,26 @@ type
     [Test]
     procedure FactoryDefaultsToSqlServer;
     [Test]
+    procedure SqlServerTableHints;
+    [Test]
+    procedure TableHintScope;
+    [Test]
+    procedure TableHintWrites;
+    [Test]
+    procedure InvalidTableHints;
+    [Test]
+    procedure FluentTableHints;
+    [Test]
+    procedure ScopedTableHints;
+    [Test]
+    procedure NestedTableHints;
+    [Test]
+    procedure RejectNonTableHints;
+    [Test]
+    procedure AppendAndClearHints;
+    [Test]
+    procedure VectorSearchHints;
+    [Test]
     procedure FactoryRejectsUnsupportedDialect;
     [Test]
     procedure CustomMySqlCompilerInheritsDialectBehavior;
@@ -167,6 +187,214 @@ begin
     Compiled.Sql);
   Assert.AreEqual(3, Compiled.Bindings[0].AsInteger);
   Assert.IsTrue((Compiler as TCompiler).InheritsFrom(TSqlServerCompiler));
+end;
+
+procedure TCompilerClassTests.SqlServerTableHints;
+  procedure Check(const Hint: ITableHint; const Expected: string);
+  begin
+    Assert.AreEqual('SELECT * FROM [table1] WITH (' + Expected + ')',
+      TQuery.Create.&From(TSqlServerTable.Create('table1', [Hint])).Compile.Sql);
+  end;
+begin
+  Check(TSqlServerHint.NoExpand, 'NOEXPAND');
+  Check(TSqlServerHint.ForceScan, 'FORCESCAN');
+  Check(TSqlServerHint.ForceSeek, 'FORCESEEK');
+  Check(TSqlServerHint.HoldLock, 'HOLDLOCK');
+  Check(TSqlServerHint.NoLock, 'NOLOCK');
+  Check(TSqlServerHint.NoWait, 'NOWAIT');
+  Check(TSqlServerHint.PagLock, 'PAGLOCK');
+  Check(TSqlServerHint.ReadCommitted, 'READCOMMITTED');
+  Check(TSqlServerHint.ReadCommittedLock, 'READCOMMITTEDLOCK');
+  Check(TSqlServerHint.ReadPast, 'READPAST');
+  Check(TSqlServerHint.ReadUncommitted, 'READUNCOMMITTED');
+  Check(TSqlServerHint.RepeatableRead, 'REPEATABLEREAD');
+  Check(TSqlServerHint.RowLock, 'ROWLOCK');
+  Check(TSqlServerHint.Serializable, 'SERIALIZABLE');
+  Check(TSqlServerHint.Snapshot, 'SNAPSHOT');
+  Check(TSqlServerHint.TabLock, 'TABLOCK');
+  Check(TSqlServerHint.TabLockX, 'TABLOCKX');
+  Check(TSqlServerHint.UpdLock, 'UPDLOCK');
+  Check(TSqlServerHint.XLock, 'XLOCK');
+  Check(TSqlServerHint.Index(['IX]1', 'IX2']), 'INDEX ([IX]]1], [IX2])');
+  Check(TSqlServerHint.Index([0, 1]), 'INDEX (0, 1)');
+  Check(TSqlServerHint.ForceSeek('IX', ['A', 'B']), 'FORCESEEK ([IX] ([A], [B]))');
+  Check(TSqlServerHint.ForceSeek(1, ['A']), 'FORCESEEK (1 ([A]))');
+  Check(TSqlServerHint.SpatialWindowMaxCells(8192), 'SPATIAL_WINDOW_MAX_CELLS = 8192');
+end;
+
+procedure TCompilerClassTests.TableHintScope;
+var
+  Q: IQuery;
+  R: ISqlResult;
+begin
+  Q := TQuery.Create.&From(TSqlServerTable.Create('dbo.Users as u',
+    [TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])).LeftJoin(TSqlServerTable.Create(
+    'dbo.Users as v', [TSqlServerHint.Index('IX')]), 'u.Id', 'v.Parent').Where('u.Id', 7);
+  R := Q.Clone.Compile;
+  Assert.IsTrue(R.Sql.Contains('[dbo].[Users] AS [u] WITH (UPDLOCK, READPAST)'));
+  Assert.IsTrue(R.Sql.Contains('[dbo].[Users] AS [v] WITH (INDEX ([IX])) ON'));
+  Assert.AreEqual<NativeInt>(1, R.Bindings.Count);
+  Assert.AreEqual(7, R.Bindings[0].AsInteger);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile(TSqlDialect.Sqlite);
+    end, EQueryException);
+  Assert.IsFalse(Q.Clone.&From('Other').Compile.Sql.Contains('UPDLOCK'));
+  Assert.AreEqual(R.Sql, Q.Compile.Sql);
+end;
+
+procedure TCompilerClassTests.TableHintWrites;
+var
+  Source, Target: IQuery;
+begin
+  Source := TQuery.Create.&From(TSqlServerTable.Bulk('a''b', 'fmt', 'src'));
+  Target := TQuery.Create.&From(TSqlServerTable.Create('Books',
+    [TSqlServerHint.KeepIdentity, TSqlServerHint.KeepDefaults, TSqlServerHint.IgnoreConstraints,
+    TSqlServerHint.IgnoreTriggers]));
+  Assert.AreEqual('INSERT INTO [Books] WITH (KEEPIDENTITY, KEEPDEFAULTS, ' +
+    'IGNORE_CONSTRAINTS, IGNORE_TRIGGERS) ([Id]) SELECT * FROM ' +
+    'OPENROWSET(BULK ''a''''b'', FORMATFILE = ''fmt'') AS [src]',
+    Target.AsInsert(['Id'], Source).Compile.Sql);
+  Target := TQuery.Create.&From(TSqlServerTable.Create('Books', [TSqlServerHint.TabLock]));
+  Assert.AreEqual('UPDATE [Books] WITH (TABLOCK) SET [Id] = @p0',
+    Target.AsUpdate(['Id'], [1]).Compile.Sql);
+  Assert.AreEqual('DELETE FROM [Books] WITH (TABLOCK)', Target.AsDelete.Compile.Sql);
+end;
+
+procedure TCompilerClassTests.InvalidTableHints;
+  procedure Reject(Q: IQuery);
+  begin
+    Assert.WillRaise(
+      procedure
+      begin
+        Q.Compile;
+      end, EQueryException);
+  end;
+begin
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.RowLock, TSqlServerHint.TabLock])));
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.ForceScan, TSqlServerHint.ForceSeek])));
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.NoLock])).AsDelete);
+  Reject(TQuery.Create.&From(TSqlServerTable.Create('t', [TSqlServerHint.KeepIdentity]))
+    .AsInsert(['Id'], [1]));
+  Assert.WillRaise(
+    procedure
+    begin
+      TSqlServerHint.SpatialWindowMaxCells(8193);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.FluentTableHints;
+var
+  Q: IQuery;
+  Sql: string;
+begin
+  Q := TQuery.Create('Users').WithNoLock;
+  Assert.AreEqual('SELECT * FROM [Users] WITH (NOLOCK)', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Users]', Q.Clone.WithHints([]).Compile.Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile(TSqlDialect.Sqlite);
+    end, EQueryException);
+  Q.WithHints([TSqlServerHint.UpdLock, TSqlServerHint.ReadPast])
+    .Join(Table('Orders').WithNoLock, 'Users.Id', 'Orders.UserId');
+  Sql := Q.Compile.Sql;
+  Assert.IsTrue(Sql.Contains('[Users] WITH (UPDLOCK, READPAST)'));
+  Assert.IsTrue(Sql.Contains('[Orders] WITH (NOLOCK) ON'));
+  Sql := Q.AsUpdate(['Name'], ['Ada']).Compile.Sql;
+  Assert.IsTrue(Sql.StartsWith('UPDATE [Users] SET [Name] = @p0 FROM [Users] WITH (UPDLOCK, READPAST)'));
+end;
+
+procedure TCompilerClassTests.ScopedTableHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Users').ForSqlServer(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.WithNoLock;
+    end);
+  Assert.AreEqual('SELECT * FROM [Users] WITH (NOLOCK)', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM "Users"', Q.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('SELECT * FROM [Users] WITH (NOLOCK)', Q.Clone.Compile.Sql);
+end;
+
+procedure TCompilerClassTests.NestedTableHints;
+var
+  Source: IQuery;
+  Compiler: ICompiler;
+begin
+  Source := TQuery.Create('Users').WithNoLock;
+  Assert.IsTrue(TQuery.Create('u').&With('u', Source).Compile.Sql.Contains(
+    'SELECT * FROM [Users] WITH (NOLOCK)'));
+  Assert.IsTrue(TQuery.Create.&From(Source, 'u').Compile.Sql.Contains(
+    '(SELECT * FROM [Users] WITH (NOLOCK)) AS [u]'));
+  Compiler := TSqlServerCompiler.Create;
+  Compiler.UseLegacyPagination := True;
+  Assert.AreEqual('SELECT TOP (@p0) * FROM [Users] WITH (NOLOCK)',
+    Compiler.Compile(Source.Limit(3)).Sql);
+end;
+
+procedure TCompilerClassTests.RejectNonTableHints;
+  procedure Reject(Q: IQuery);
+  begin
+    Assert.WillRaise(
+      procedure
+      begin
+        Q.WithNoLock;
+      end, EQueryException);
+  end;
+begin
+  Reject(TQuery.Create);
+  Reject(TQuery.Create.FromRaw('Users'));
+  Reject(TQuery.Create.&From(TQuery.Create('Users'), 'u'));
+  Reject(TQuery.Create.&From(TSqlServerTable.Bulk('data', 'format', 'u')));
+end;
+
+procedure TCompilerClassTests.AppendAndClearHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').WithNoLock.AddHint(TSqlServerHint.Index('IX'));
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK, INDEX ([IX]))', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books]', Q.Clone.ClearHints.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK, INDEX ([IX]))', Q.Compile.Sql);
+  Q := TQuery.Create.&From(Table('Books').WithNoLock.AddHint(TSqlServerHint.Index('IX')));
+  Assert.IsTrue(Q.Compile.Sql.Contains('NOLOCK, INDEX'));
+  Q := TQuery.Create('Books').ForSqlServer(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.WithNoLock;
+    end);
+  Assert.AreEqual('SELECT * FROM [NewBooks]', Q.Clone.&From('NewBooks').Compile.Sql);
+  Assert.AreEqual('SELECT * FROM [Books] WITH (NOLOCK)', Q.Compile.Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      TSqlServerHint.ForceSeek(0, ['Id']);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.VectorSearchHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create.&From(TSqlServerTable.VectorSearch('Docs as d', 'Embedding',
+    '@qv', 'cosine', 'r'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Compile;
+    end, EQueryException);
+  Assert.AreEqual('SELECT TOP (5) WITH APPROXIMATE * FROM VECTOR_SEARCH(' +
+    'TABLE = [Docs] AS [d], COLUMN = [Embedding], SIMILAR_TO = @qv, METRIC = ''cosine'') ' +
+    'AS [r] WITH (FORCE_ANN_ONLY) ORDER BY [r].[distance]', Q.Limit(5).Compile.Sql);
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.OrderBy('Other').Compile;
+    end, EQueryException);
 end;
 
 initialization
