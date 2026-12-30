@@ -36,6 +36,14 @@ type
     [Test]
     procedure RejectNonTableHints;
     [Test]
+    procedure MySqlIndexHints;
+    [Test]
+    procedure SqliteIndexHints;
+    [Test]
+    procedure PortableIndexHints;
+    [Test]
+    procedure InvalidIndexHints;
+    [Test]
     procedure AppendAndClearHints;
     [Test]
     procedure VectorSearchHints;
@@ -350,6 +358,117 @@ begin
   Reject(TQuery.Create.FromRaw('Users'));
   Reject(TQuery.Create.&From(TQuery.Create('Users'), 'u'));
   Reject(TQuery.Create.&From(TSqlServerTable.Bulk('data', 'format', 'u')));
+end;
+
+procedure TCompilerClassTests.MySqlIndexHints;
+var
+  Q: IQuery;
+  R: ISqlResult;
+begin
+  Q := TQuery.Create('Books').UseIndex('IX').IgnoreIndex('Other');
+  Assert.IsTrue(Q.Compile(TSqlDialect.MySql).Sql.EndsWith(
+    'USE INDEX (`IX`) IGNORE INDEX (`Other`)'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.ForceIndex('IX');
+    end, EQueryException);
+  Assert.IsTrue(Q.Compile(TSqlDialect.MySql).Sql.Contains('IGNORE INDEX'));
+  Q := TQuery.Create('Books as b').WithHints([
+    TMySqlHint.UseIndex(['IX`1', 'IX2'], TMySqlIndexScope.ForJoin),
+    TMySqlHint.IgnoreIndex('IX3', TMySqlIndexScope.ForOrderBy),
+    TMySqlHint.UseIndex([], TMySqlIndexScope.ForGroupBy)]);
+  Assert.AreEqual('SELECT * FROM `Books` AS `b` USE INDEX FOR JOIN ' +
+    '(`IX``1`, `IX2`) IGNORE INDEX FOR ORDER BY (`IX3`) USE INDEX FOR GROUP BY ()',
+    Q.Clone.Compile(TSqlDialect.MySql).Sql);
+  Q.ClearHints.ForceIndex('PRIMARY').Join(Table('Authors as a').IgnoreIndex('IX'),
+    'b.AuthorId', 'a.Id').Where('b.Id', 7);
+  R := Q.Compile(TSqlDialect.MySql);
+  Assert.IsTrue(R.Sql.Contains('`Books` AS `b` FORCE INDEX (`PRIMARY`)'));
+  Assert.IsTrue(R.Sql.Contains('`Authors` AS `a` IGNORE INDEX (`IX`) ON'));
+  Assert.AreEqual<NativeInt>(1, R.Bindings.Count);
+  Assert.AreEqual(7, R.Bindings[0].AsInteger);
+  Assert.IsTrue(Q.Clone.AsUpdate(['Title'], ['New']).Compile(TSqlDialect.MySql)
+    .Sql.StartsWith('UPDATE `Books` AS `b` FORCE INDEX (`PRIMARY`)'));
+  Assert.IsTrue(Q.AsDelete.Compile(TSqlDialect.MySql).Sql.StartsWith(
+    'DELETE `b` FROM `Books` AS `b` FORCE INDEX (`PRIMARY`)'));
+end;
+
+procedure TCompilerClassTests.SqliteIndexHints;
+var
+  Q: IQuery;
+begin
+  Assert.AreEqual('SELECT * FROM "Books" NOT INDEXED',
+    TQuery.Create('Books').IndexedBy('IX').NotIndexed.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" INDEXED BY "IX"',
+    TQuery.Create('Books').NotIndexed.IndexedBy('IX').Compile(TSqlDialect.Sqlite).Sql);
+  Q := TQuery.Create('Books as b').IndexedBy('IX"Title');
+  Assert.AreEqual('SELECT * FROM "Books" AS "b" INDEXED BY "IX""Title"',
+    Q.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.IsTrue(Q.LeftJoin(Table('Authors as a').NotIndexed, 'b.AuthorId', 'a.Id')
+    .Compile(TSqlDialect.Sqlite).Sql.Contains('"Authors" AS "a" NOT INDEXED ON'));
+  Assert.AreEqual('DELETE FROM "Books" NOT INDEXED',
+    TQuery.Create('Books').NotIndexed.AsDelete.Compile(TSqlDialect.Sqlite).Sql);
+end;
+
+procedure TCompilerClassTests.PortableIndexHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').ForMySql(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.UseIndex('IX');
+    end).ForSqlite(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.IndexedBy('IX');
+    end);
+  Assert.AreEqual('SELECT * FROM `Books` USE INDEX (`IX`)', Q.Compile(TSqlDialect.MySql).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" INDEXED BY "IX"', Q.Compile(TSqlDialect.Sqlite).Sql);
+  Assert.AreEqual('SELECT * FROM [Books]', Q.Compile.Sql);
+end;
+
+procedure TCompilerClassTests.InvalidIndexHints;
+  procedure Reject(Q: IQuery; Dialect: TSqlDialect);
+  begin
+    Assert.WillRaise(
+      procedure
+      begin
+        Q.Compile(Dialect);
+      end, EQueryException);
+  end;
+begin
+  Reject(TQuery.Create('Books').UseIndex('ix'), TSqlDialect.Sqlite);
+  Reject(TQuery.Create('Books').NotIndexed, TSqlDialect.MySql);
+  Reject(TQuery.Create('Books').ForceIndex('ix').AsDelete, TSqlDialect.MySql);
+  Reject(TQuery.Create('Books').IndexedBy('ix').AsInsert(['Id'], [1]), TSqlDialect.Sqlite);
+  Reject(TQuery.Create('Books').IgnoreIndex('ix').AsInsert(['Id'], [1]), TSqlDialect.MySql);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('Books').WithHints([TMySqlHint.UseIndex('ix'), TMySqlHint.ForceIndex('iy')]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('Books').WithHints([TMySqlHint.UseIndex('ix'), TSqliteHint.NotIndexed]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('Books').WithHints([TSqliteHint.IndexedBy('ix'), TSqliteHint.NotIndexed]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TMySqlHint.IgnoreIndex([]);
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TSqliteHint.IndexedBy(' ');
+    end, EQueryException);
 end;
 
 procedure TCompilerClassTests.AppendAndClearHints;

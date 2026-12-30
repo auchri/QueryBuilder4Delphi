@@ -343,6 +343,36 @@ For compiler extensions, `ITableHint.OptionsFor` constructs an immutable
 The target query is nil for reads and JOIN sources. Pass unrecognized
 payloads to the inherited method so unsupported options fail explicitly.
 
+### MySQL and SQLite index selection
+
+Use the following methods on a query with a named FROM source or on
+`Table('Books as b')` for a JOIN. Pass unquoted index names. MySQL shortcuts append
+compatible hints in order. SQLite shortcuts replace the previous directive.
+Use `WithHints` to replace the entire list or `ClearHints` to remove it.
+
+| Dialect | Methods | Supported statements |
+| --- | --- | --- |
+| MySQL | `UseIndex('ix')`, `ForceIndex('ix')`, `IgnoreIndex('ix')` | SELECT, UPDATE and joined DELETE |
+| SQLite | `IndexedBy('ix')`, `NotIndexed` | SELECT, UPDATE and DELETE |
+
+For [MySQL index hints](https://dev.mysql.com/doc/refman/8.4/en/index-hints.html),
+import `QueryBuilder4Delphi.Compilers.MySqlCompiler` to combine directives
+in one `WithHints` call. Each `TMySqlHint` factory accepts a name or an array
+and an optional `TMySqlIndexScope` (`All`, `ForJoin`, `ForOrderBy` or
+`ForGroupBy`). Only `UseIndex([])` allows an empty list. It generates
+`USE INDEX ()` to exclude all indexes for the selected scope.
+Combining USE and FORCE on one table raises `EQueryException`.
+
+[SQLite INDEXED BY](https://www.sqlite.org/lang_indexedby.html) requires
+the specified index. Preparing the statement fails if SQLite cannot use it.
+NOT INDEXED still allows rowid lookups. Each table accepts one directive.
+The corresponding `WithHints` factories are `TSqliteHint.IndexedBy` and
+`TSqliteHint.NotIndexed` in `QueryBuilder4Delphi.Compilers.SqliteCompiler`.
+
+Explicit directives raise `EQueryException` on other compilers and INSERT
+targets. For a shared query use [dialect callbacks](EXAMPLES.md#index-selection)
+to keep a plain source for other engines.
+
 ## Compiler classes and extensions
 
 `TCompiler` in `QueryBuilder4Delphi.Compilers.Compiler` contains shared SQL generation.

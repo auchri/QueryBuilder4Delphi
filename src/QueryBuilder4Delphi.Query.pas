@@ -287,6 +287,25 @@ type
     /// scopes.
     /// </remarks>
     function FindVariable(const Name: string): TValue;
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function UseIndex(const IndexName: string): IQuery;
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function ForceIndex(const IndexName: string): IQuery;
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function IgnoreIndex(const IndexName: string): IQuery;
+    /// <summary>Sets SQLite INDEXED BY on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>This query instance.</returns>
+    function IndexedBy(const IndexName: string): IQuery;
+    /// <summary>Sets SQLite NOT INDEXED on this table, replacing previous hints.</summary>
+    /// <returns>This query instance.</returns>
+    function NotIndexed: IQuery;
     /// <summary>Sets SQL Server NOLOCK on the current table. Dirty reads are possible.</summary>
     /// <returns>This query instance.</returns>
     function WithNoLock: IQuery;
@@ -3761,6 +3780,25 @@ type
 
   /// <summary>Shortcuts for table references used in joins.</summary>
   TTableReferenceHelper = record helper for TTableReference
+    /// <summary>Appends MySQL USE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>A new table reference.</returns>
+    function UseIndex(const IndexName: string): TTableReference;
+    /// <summary>Appends MySQL FORCE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>A new table reference.</returns>
+    function ForceIndex(const IndexName: string): TTableReference;
+    /// <summary>Appends MySQL IGNORE INDEX to this table.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>A new table reference.</returns>
+    function IgnoreIndex(const IndexName: string): TTableReference;
+    /// <summary>Sets SQLite INDEXED BY on this table, replacing previous hints.</summary>
+    /// <param name="IndexName">One unquoted index identifier.</param>
+    /// <returns>A new table reference.</returns>
+    function IndexedBy(const IndexName: string): TTableReference;
+    /// <summary>Sets SQLite NOT INDEXED on this table, replacing previous hints.</summary>
+    /// <returns>A new table reference.</returns>
+    function NotIndexed: TTableReference;
     /// <summary>Applies SQL Server NOLOCK to this table only.</summary>
     /// <returns>A new table reference.</returns>
     function WithNoLock: TTableReference;
@@ -3778,11 +3816,63 @@ uses
   QueryBuilder4Delphi.Query.DataMapper,
   QueryBuilder4Delphi.Compilers.Compiler,
   QueryBuilder4Delphi.Compilers.Factory,
-  QueryBuilder4Delphi.Compilers.SqlServerCompiler;
+  QueryBuilder4Delphi.Compilers.SqlServerCompiler,
+  QueryBuilder4Delphi.Compilers.MySqlCompiler,
+  QueryBuilder4Delphi.Compilers.SqliteCompiler;
 
 function Table(const Name: string): TTableReference;
 begin
   Result := TTableReference.Named(Name);
+end;
+
+function TTableReferenceHelper.UseIndex(const IndexName: string): TTableReference;
+begin
+  Result := AddHint(TMySqlHint.UseIndex(IndexName));
+end;
+
+function TTableReferenceHelper.ForceIndex(const IndexName: string): TTableReference;
+begin
+  Result := AddHint(TMySqlHint.ForceIndex(IndexName));
+end;
+
+function TTableReferenceHelper.IgnoreIndex(const IndexName: string): TTableReference;
+begin
+  Result := AddHint(TMySqlHint.IgnoreIndex(IndexName));
+end;
+
+function TTableReferenceHelper.IndexedBy(const IndexName: string): TTableReference;
+begin
+  Result := WithHints([TSqliteHint.IndexedBy(IndexName)]);
+end;
+
+function TTableReferenceHelper.NotIndexed: TTableReference;
+begin
+  Result := WithHints([TSqliteHint.NotIndexed]);
+end;
+
+function TQueryObject.UseIndex(const IndexName: string): IQuery;
+begin
+  Result := AddHint(TMySqlHint.UseIndex(IndexName));
+end;
+
+function TQueryObject.ForceIndex(const IndexName: string): IQuery;
+begin
+  Result := AddHint(TMySqlHint.ForceIndex(IndexName));
+end;
+
+function TQueryObject.IgnoreIndex(const IndexName: string): IQuery;
+begin
+  Result := AddHint(TMySqlHint.IgnoreIndex(IndexName));
+end;
+
+function TQueryObject.IndexedBy(const IndexName: string): IQuery;
+begin
+  Result := WithHints([TSqliteHint.IndexedBy(IndexName)]);
+end;
+
+function TQueryObject.NotIndexed: IQuery;
+begin
+  Result := WithHints([TSqliteHint.NotIndexed]);
 end;
 
 function TTableReferenceHelper.WithNoLock: TTableReference;

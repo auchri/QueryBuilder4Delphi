@@ -6,6 +6,17 @@ uses System.SysUtils, System.Rtti, QueryBuilder4Delphi.Query.Core,
   QueryBuilder4Delphi.Compilers.Compiler;
 
 type
+  /// <summary>Index directives for Sqlite table references.</summary>
+  TSqliteHint = record
+    /// <summary>Creates a SQLite INDEXED BY directive.</summary>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <returns>A directive for WithHints.</returns>
+    class function IndexedBy(const IndexName: string): ITableHint; static;
+    /// <summary>Creates a SQLite NOT INDEXED directive.</summary>
+    /// <returns>A directive for WithHints.</returns>
+    class function NotIndexed: ITableHint; static;
+  end;
+
   /// <summary>
   /// SQLite SQL syntax compiler. Inherited Create returns a reference-counted ICompiler for this dialect.
   /// Compilation does not select a provider, connect, or execute SQL; server and driver capabilities still
@@ -13,6 +24,7 @@ type
   /// </summary>
   TSqliteCompiler = class(TCompiler)
   protected
+    function TableWithOptions(Clause: TClause; Target: IQuery): string; override;
     constructor CreateInstance; override;
     function CompileLimit(Context: TCompileContext; Query: IQuery)
       : string; override;
@@ -30,6 +42,68 @@ type
 implementation
 
 uses System.StrUtils;
+
+type
+  TIndexDirective = class(TInterfacedObject, ITableHint, ITableOptions)
+  private
+    FName: string;
+  public
+    constructor Create(const Name: string);
+    function OptionsFor(const Hints: array of ITableHint): ITableOptions;
+    function IsNamedTable: Boolean;
+    function GetHints: TArray<ITableHint>;
+  end;
+
+constructor TIndexDirective.Create(const Name: string);
+begin
+  inherited Create;
+  FName := Name;
+end;
+
+function TIndexDirective.OptionsFor(const Hints: array of ITableHint): ITableOptions;
+begin
+  if Length(Hints) <> 1 then
+    raise EQueryException.Create('SQLite accepts one index directive per table');
+  Result := Self;
+end;
+
+function TIndexDirective.GetHints: TArray<ITableHint>;
+begin
+  Result := TArray<ITableHint>.Create(Self);
+end;
+
+function TIndexDirective.IsNamedTable: Boolean;
+begin
+  Result := True;
+end;
+
+function TSqliteCompiler.TableWithOptions(Clause: TClause; Target: IQuery): string;
+var
+  Name: string;
+begin
+  if not (Clause.TableOptions is TIndexDirective) then
+    Exit(inherited TableWithOptions(Clause, Target));
+  if (Target <> nil) and (Target.Method = 'insert') then
+    raise EQueryException.Create('SQLite INSERT targets cannot specify an index');
+  Name := (Clause.TableOptions as TIndexDirective).FName;
+  Result := Wrap(Clause.Name);
+  if Name = '' then
+    Result := Result + ' NOT INDEXED'
+  else
+    Result := Result + ' INDEXED BY ' + WrapValue(Name);
+end;
+
+class function TSqliteHint.IndexedBy(const IndexName: string): ITableHint;
+begin
+  if IndexName.Trim.IsEmpty or (IndexName = '*') then
+    raise EQueryException.Create('Expected a SQLite index name');
+  Result := TIndexDirective.Create(IndexName);
+end;
+
+class function TSqliteHint.NotIndexed: ITableHint;
+begin
+  Result := TIndexDirective.Create('');
+end;
 
 constructor TSqliteCompiler.CreateInstance;
 begin

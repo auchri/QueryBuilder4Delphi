@@ -685,6 +685,39 @@ Q := TQuery.Create('Users').ForSqlServer(
 Use NOLOCK only when dirty reads are acceptable.
 See the [hint list and restrictions](API.md#sql-server-table-hints).
 
+### Index selection
+
+For a single engine, apply the directive to the table that needs it.
+Here `Q` is an `IQuery`. Compile the first example for MySQL and the second
+for SQLite.
+
+```delphi
+Q := TQuery.Create('Books as b').ForceIndex('IX_Title').IgnoreIndex('IX_Year')
+  .Join(Table('Authors as a').IgnoreIndex('IX_Name'), 'b.AuthorId', 'a.Id');
+
+Q := TQuery.Create('Books').IndexedBy('IX_Title').Where('Title', 'Alpha');
+```
+
+For multiple engines, keep a shared FROM source. Import
+`QueryBuilder4Delphi.Compilers.MySqlCompiler` for the scoped MySQL factories.
+
+```delphi
+Q := TQuery.Create('Books').ForMySql(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.WithHints([
+      TMySqlHint.UseIndex(['IX_Title', 'IX_Author'], TMySqlIndexScope.ForJoin),
+      TMySqlHint.IgnoreIndex('IX_Author', TMySqlIndexScope.ForOrderBy)]);
+  end).ForSqlite(
+  function(Source: IQuery): IQuery
+  begin
+    Result := Source.NotIndexed;
+  end);
+```
+
+Other compilers still see the original Books table.
+See [index selection rules](API.md#mysql-and-sqlite-index-selection).
+
 ## SQL compilation
 
 | Type | Responsibility |
