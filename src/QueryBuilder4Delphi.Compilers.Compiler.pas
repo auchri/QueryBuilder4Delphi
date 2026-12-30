@@ -299,6 +299,7 @@ type
       : string; virtual;
     function DateCondition(Context: TCompileContext; Clause: TClause)
       : string; virtual;
+    procedure ValidateDirectives(Query: IQuery); virtual;
     function CompileQuery(Context: TCompileContext; Query: IQuery;
       WithCtes: Boolean = True): string;
     function CompileSelect(Context: TCompileContext; Query: IQuery)
@@ -308,6 +309,7 @@ type
       : string; virtual;
     function CompileCtes(Context: TCompileContext; Query: IQuery): string;
     function CompileJoins(Context: TCompileContext; Query: IQuery): string;
+    function CompilePlan(Query: IQuery): string; virtual;
     function CompileOrders(Context: TCompileContext; Query: IQuery): string;
     function SelectPrefix(Context: TCompileContext; Query: IQuery)
       : string; virtual;
@@ -913,11 +915,40 @@ begin
   end;
 end;
 
+procedure TCompiler.ValidateDirectives(Query: IQuery);
+var
+  C: TClause;
+  HasLock, HasAggregate: Boolean;
+begin
+  HasLock := False;
+  HasAggregate := False;
+  for C in Query.Clauses do
+  begin
+    if (C.Engine <> '') and (C.Engine <> EngineCode) then
+      Continue;
+    if C.Kind = ckAggregate then
+      HasAggregate := True;
+    if C.Kind <> ckDirective then
+      Continue;
+    if C.Extra <> EngineCode then
+      raise EQueryException.Create(C.Component + ' requires ' + C.Extra);
+    if C.Component = 'lock' then
+      HasLock := True;
+    if (C.Component = 'plan') and (Query.Method = 'insert') then
+      raise EQueryException.Create('Apply PLAN to the INSERT source instead');
+  end;
+  if HasLock and ((Query.Method <> 'select') or Query.IsDistinct or HasAggregate or
+    Query.HasComponent('group', EngineCode) or Query.HasComponent('having', EngineCode) or
+    Query.HasComponent('combine', EngineCode)) then
+    raise EQueryException.Create('Row locks require a non-aggregated SELECT without DISTINCT or set operations');
+end;
+
 function TCompiler.CompileQuery(Context: TCompileContext; Query: IQuery;
   WithCtes: Boolean): string;
 var
   Q: IQuery;
 begin
+  ValidateDirectives(Query);
   Q := Query;
   if WithCtes and (Query.Method = 'aggregate') then
     Q := AggregateQuery(Query);
@@ -1265,6 +1296,11 @@ begin
   end;
 end;
 
+function TCompiler.CompilePlan(Query: IQuery): string;
+begin
+  Result := '';
+end;
+
 function TCompiler.CompileOrders(Context: TCompileContext;
   Query: IQuery): string;
 var
@@ -1336,6 +1372,7 @@ begin
   S := Conditions(Context, Query, 'having');
   if S <> '' then
     Result := Result + ' HAVING ' + S;
+  Result := Result + CompilePlan(Query);
   S := CompileOrders(Context, Query);
   if S <> '' then
     Result := Result + ' ' + S;
@@ -1348,6 +1385,8 @@ begin
       S := Raw(Context, C.Name, C.Values)
     else
     begin
+      if C.Query.HasComponent('lock', EngineCode) then
+        raise EQueryException.Create('Set operands cannot use row locks');
       S := UpperCase(C.Op) + ' ';
       if C.IsNot then
         S := S + 'ALL ';
@@ -1602,6 +1641,7 @@ begin
   S := Conditions(Context, Query, 'where');
   if S <> '' then
     Result := Result + ' WHERE ' + S;
+  Result := Result + CompilePlan(Query);
 end;
 
 function TCompiler.CompileLower(const Value: string): string;

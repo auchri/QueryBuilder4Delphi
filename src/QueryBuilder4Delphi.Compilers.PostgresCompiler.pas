@@ -13,6 +13,7 @@ type
   /// </summary>
   TPostgresCompiler = class(TCompiler)
   protected
+    function CompileSelect(Context: TCompileContext; Query: IQuery): string; override;
     constructor CreateInstance; override;
     function DatePart(const Column, Part: string): string; override;
   end;
@@ -20,6 +21,28 @@ type
 implementation
 
 uses System.StrUtils;
+
+function TPostgresCompiler.CompileSelect(Context: TCompileContext; Query: IQuery): string;
+var
+  Lock: TClause;
+  I: Integer;
+begin
+  Result := inherited CompileSelect(Context, Query);
+  for Lock in Query.GetComponents('lock', EngineCode) do
+  begin
+    Result := Result + ' ' + Lock.Name;
+    for I := 0 to High(Lock.Columns) do
+    begin
+      if I = 0 then
+        Result := Result + ' OF '
+      else
+        Result := Result + ', ';
+      Result := Result + WrapValue(Lock.Columns[I]);
+    end;
+    if Lock.Op <> '' then
+      Result := Result + ' ' + Lock.Op;
+  end;
+end;
 
 constructor TPostgresCompiler.CreateInstance;
 begin

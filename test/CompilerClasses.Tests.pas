@@ -44,6 +44,20 @@ type
     [Test]
     procedure InvalidIndexHints;
     [Test]
+    procedure PostgresRowLocks;
+    [Test]
+    procedure OracleOptimizerHints;
+    [Test]
+    procedure TypedOracleHints;
+    [Test]
+    procedure SimpleFirebirdPlans;
+    [Test]
+    procedure FirebirdPlansAndLocks;
+    [Test]
+    procedure ScopedStatementDirectives;
+    [Test]
+    procedure InvalidStatementDirectives;
+    [Test]
     procedure AppendAndClearHints;
     [Test]
     procedure VectorSearchHints;
@@ -468,6 +482,196 @@ begin
     procedure
     begin
       TSqliteHint.IndexedBy(' ');
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.PostgresRowLocks;
+var
+  Q: IQuery;
+  R: ISqlResult;
+begin
+  Q := TQuery.Create('jobs as j').Join('users as u', 'u.id', 'j.owner')
+    .ForUpdate(['j']).SkipLocked.ForKeyShare(['u']).NoWait
+    .Where('j.state', 'new').OrderBy('j.id').Limit(3).Offset(1);
+  R := Q.Clone.Compile(TSqlDialect.PostgreSql);
+  Assert.IsTrue(R.Sql.EndsWith('ORDER BY "j"."id" LIMIT @p1 OFFSET @p2' +
+    ' FOR UPDATE OF "j" SKIP LOCKED FOR KEY SHARE OF "u" NOWAIT'), R.Sql);
+  Assert.AreEqual<NativeInt>(3, R.Bindings.Count);
+  Assert.AreEqual('new', R.Bindings[0].AsString);
+  Assert.AreEqual(R.Sql, Q.Compile(TSqlDialect.PostgreSql).Sql);
+  Assert.AreEqual('SELECT * FROM "jobs" FOR NO KEY UPDATE',
+    TQuery.Create('jobs').ForNoKeyUpdate.Compile(TSqlDialect.PostgreSql).Sql);
+  Assert.AreEqual('SELECT * FROM "jobs" FOR SHARE OF "a""b", "c"',
+    TQuery.Create('jobs').ForShare(['a"b', 'c']).Compile(TSqlDialect.PostgreSql).Sql);
+end;
+
+procedure TCompilerClassTests.TypedOracleHints;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books as b').OptimizerHintRaw('ALL_ROWS').OptimizerHints([
+    TOracleHint.FirstRows(5), TOracleHint.Index('b', 'IX"Title'),
+    TOracleHint.Parallel(2)]).OptimizerHintRaw('NO_MERGE');
+  Assert.AreEqual('SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX""Title") PARALLEL(2) ' +
+    'NO_MERGE */ * FROM "Books" "b"', Q.Clone.Compile(TSqlDialect.Oracle).Sql);
+  Assert.AreEqual('SELECT * FROM "Books" "b"',
+    Q.Clone.OptimizerHints([]).Compile(TSqlDialect.Oracle).Sql);
+  Q.OptimizerHints([TOracleHint.AllRows, TOracleHint.Full('b'),
+    TOracleHint.NoIndex('b', 'IX'), TOracleHint.Leading(['b', 'a', 'c']),
+    TOracleHint.UseHash(['a']), TOracleHint.UseNL(['c'])]);
+  Assert.IsTrue(Q.Compile(TSqlDialect.Oracle).Sql.Contains(
+    'ALL_ROWS FULL("b") NO_INDEX("b" "IX") LEADING("b" "a" "c") USE_HASH("a") USE_NL("c")'));
+  Assert.WillRaise(
+    procedure
+    begin
+      TOracleHint.Full('b*/');
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TOracleHint.FirstRows(0);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.SimpleFirebirdPlans;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Books').PlanIndex('IX_Name');
+  Assert.AreEqual('SELECT * FROM "BOOKS" PLAN ("BOOKS" INDEX ("IX_NAME"))',
+    Q.Compile(TSqlDialect.Firebird).Sql);
+  Q.&From('Books as b').PlanOrder('IX_Id');
+  Assert.IsTrue(Q.Compile(TSqlDialect.Firebird).Sql.EndsWith('PLAN ("B" ORDER "IX_ID")'));
+  Assert.IsTrue(Q.PlanNatural.Compile(TSqlDialect.Firebird).Sql.EndsWith('PLAN ("B" NATURAL)'));
+  Assert.WillRaise(
+    procedure
+    begin
+      Q.Join('Authors', 'b.Id', 'Authors.Id').Compile(TSqlDialect.Firebird);
+    end, EQueryException);
+end;
+
+procedure TCompilerClassTests.OracleOptimizerHints;
+var
+  Q: IQuery;
+  R: ISqlResult;
+  Compiler: ICompiler;
+begin
+  Q := TQuery.Create('Books as b').OptimizerHintRaw('FIRST_ROWS(5)')
+    .OptimizerHintRaw('INDEX("b" "IX_Title")').Distinct.Where('b.Id', 7);
+  R := Q.Compile(TSqlDialect.Oracle);
+  Assert.AreEqual('SELECT /*+ FIRST_ROWS(5) INDEX("b" "IX_Title") */ DISTINCT * ' +
+    'FROM "Books" "b" WHERE "b"."Id" = :p0', R.Sql);
+  Assert.AreEqual<NativeInt>(1, R.Bindings.Count);
+  Compiler := TOracleCompiler.Create;
+  Compiler.UseLegacyPagination := True;
+  Assert.IsTrue(Compiler.Compile(Q.Limit(5)).Sql.StartsWith(
+    'SELECT * FROM (SELECT /*+ FIRST_ROWS(5)'));
+  Q := TQuery.Create('Books').OptimizerHintRaw('ALL_ROWS');
+  Assert.IsTrue(Q.Clone.AsInsert(['Id'], [1]).Compile(TSqlDialect.Oracle).Sql
+    .StartsWith('INSERT /*+ ALL_ROWS */ INTO'));
+  Assert.IsTrue(Q.Clone.AsUpdate(['Id'], [1]).Compile(TSqlDialect.Oracle).Sql
+    .StartsWith('UPDATE /*+ ALL_ROWS */ "Books" SET'));
+  Assert.IsTrue(Q.Clone.AsDelete.Compile(TSqlDialect.Oracle).Sql
+    .StartsWith('DELETE /*+ ALL_ROWS */ FROM'));
+  Assert.AreEqual('SELECT /*+ NO_MERGE */ * FROM (SELECT /*+ ALL_ROWS */ * FROM "Books") "b"',
+    TQuery.Create.&From(Q, 'b').OptimizerHintRaw('NO_MERGE').Compile(TSqlDialect.Oracle).Sql);
+end;
+
+procedure TCompilerClassTests.FirebirdPlansAndLocks;
+var
+  Q: IQuery;
+  Sql: string;
+begin
+  Q := TQuery.Create('Jobs as j').Plan(TFirebirdPlan.Ordered('j', 'IX_Id',
+    ['IX_State', 'IX_Owner'])).Where('j.State', 1).OrderBy('j.Id')
+    .Limit(3).Offset(1).WithLock.SkipLocked;
+  Assert.AreEqual('SELECT * FROM "JOBS" AS "J" WHERE "J"."STATE" = @p0' +
+    ' PLAN ("J" ORDER "IX_ID" INDEX ("IX_STATE", "IX_OWNER"))' +
+    ' ORDER BY "J"."ID" ROWS @p1 TO @p2 WITH LOCK SKIP LOCKED',
+    Q.Clone.Compile(TSqlDialect.Firebird).Sql);
+  Q := TQuery.Create('Jobs as j').Join('Users as u', 'j.Owner', 'u.Id')
+    .Plan(TFirebirdPlan.Join([TFirebirdPlan.Natural('j'), TFirebirdPlan.Index('u', 'ix"id')]));
+  Sql := Q.Compile(TSqlDialect.Firebird).Sql;
+  Assert.IsTrue(Sql.EndsWith(' PLAN JOIN ("J" NATURAL, "U" INDEX ("IX""ID"))'), Sql);
+  Q.Plan(TFirebirdPlan.Merge([TFirebirdPlan.Sort(TFirebirdPlan.Natural('j')),
+    TFirebirdPlan.Sort(TFirebirdPlan.Natural('u'))]));
+  Assert.IsTrue(Q.Compile(TSqlDialect.Firebird).Sql.EndsWith(
+    ' PLAN MERGE (SORT ("J" NATURAL), SORT ("U" NATURAL))'));
+  Q.Plan(TFirebirdPlan.Hash([TFirebirdPlan.Natural('j'), TFirebirdPlan.Natural('u')]));
+  Assert.IsTrue(Q.Compile(TSqlDialect.Firebird).Sql.EndsWith(
+    ' PLAN HASH ("J" NATURAL, "U" NATURAL)'));
+  Q := TQuery.Create('Jobs').Plan(TFirebirdPlan.Natural('Jobs')).Where('Id', 1);
+  Assert.AreEqual('DELETE FROM "JOBS" WHERE "ID" = @p0 PLAN ("JOBS" NATURAL)',
+    Q.Clone.AsDelete.Compile(TSqlDialect.Firebird).Sql);
+  Assert.IsTrue(Q.AsUpdate(['Id'], [2]).Compile(TSqlDialect.Firebird).Sql
+    .EndsWith('WHERE "ID" = @p1 PLAN ("JOBS" NATURAL)'));
+end;
+
+procedure TCompilerClassTests.ScopedStatementDirectives;
+var
+  Q: IQuery;
+begin
+  Q := TQuery.Create('Jobs').ForPostgreSql(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.ForUpdate.NoWait;
+    end).ForOracle(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.OptimizerHintRaw('ALL_ROWS');
+    end).ForFirebird(
+    function(Source: IQuery): IQuery
+    begin
+      Result := Source.Plan(TFirebirdPlan.Natural('Jobs')).WithLock;
+    end);
+  Assert.AreEqual('SELECT * FROM "Jobs" FOR UPDATE NOWAIT', Q.Compile(TSqlDialect.PostgreSql).Sql);
+  Assert.AreEqual('SELECT /*+ ALL_ROWS */ * FROM "Jobs"', Q.Compile(TSqlDialect.Oracle).Sql);
+  Assert.AreEqual('SELECT * FROM "JOBS" PLAN ("JOBS" NATURAL) WITH LOCK',
+    Q.Compile(TSqlDialect.Firebird).Sql);
+  Assert.AreEqual('SELECT * FROM [Jobs]', Q.Compile.Sql);
+  Assert.AreEqual('SELECT * FROM "Jobs"', Q.Compile(TSqlDialect.Sqlite).Sql);
+end;
+
+procedure TCompilerClassTests.InvalidStatementDirectives;
+  procedure Reject(Q: IQuery; Dialect: TSqlDialect);
+  begin
+    Assert.WillRaise(
+      procedure
+      begin
+        Q.Compile(Dialect);
+      end, EQueryException);
+  end;
+begin
+  Reject(TQuery.Create('t').ForShare, TSqlDialect.Sqlite);
+  Reject(TQuery.Create('t').OptimizerHintRaw('ALL_ROWS'), TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').Plan(TFirebirdPlan.Natural('t')), TSqlDialect.Oracle);
+  Reject(TQuery.Create('t').ForUpdate.Distinct, TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').ForUpdate.SelectCount('*'), TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').ForUpdate.AsDelete, TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').Union(TQuery.Create('u').ForShare), TSqlDialect.PostgreSql);
+  Reject(TQuery.Create('t').WithLock.Join('u', 't.a', 'u.a'), TSqlDialect.Firebird);
+  Reject(TQuery.Create.&From(TQuery.Create('t').WithLock, 'x'), TSqlDialect.Firebird);
+  Reject(TQuery.Create('t').Plan(TFirebirdPlan.Natural('t')).AsInsert(['id'], [1]),
+    TSqlDialect.Firebird);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('t').SkipLocked;
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('t').ForUpdate.NoWait.SkipLocked;
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TQuery.Create('t').OptimizerHintRaw('ALL_ROWS */ SELECT 1');
+    end, EQueryException);
+  Assert.WillRaise(
+    procedure
+    begin
+      TFirebirdPlan.Join([TFirebirdPlan.Natural('t')]);
     end, EQueryException);
 end;
 

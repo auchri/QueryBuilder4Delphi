@@ -6,6 +6,47 @@ uses System.SysUtils, System.Rtti, QueryBuilder4Delphi.Query.Core,
   QueryBuilder4Delphi.Compilers.Compiler;
 
 type
+  /// <summary>Factories for typed Oracle statement hints.</summary>
+  TOracleHint = record
+    /// <summary>Creates an Oracle ALL_ROWS hint.</summary>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function AllRows: IOracleHint; static;
+    /// <summary>Creates an Oracle FIRST_ROWS hint.</summary>
+    /// <param name="Count">Positive row count.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function FirstRows(Count: Integer): IOracleHint; static;
+    /// <summary>Creates an Oracle FULL hint.</summary>
+    /// <param name="Relation">Unquoted table alias or name.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function Full(const Relation: string): IOracleHint; static;
+    /// <summary>Creates an Oracle INDEX hint.</summary>
+    /// <param name="Relation">Unquoted table alias or name.</param>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function Index(const Relation, IndexName: string): IOracleHint; static;
+    /// <summary>Creates an Oracle NO_INDEX hint.</summary>
+    /// <param name="Relation">Unquoted table alias or name.</param>
+    /// <param name="IndexName">Unquoted index name.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function NoIndex(const Relation, IndexName: string): IOracleHint; static;
+    /// <summary>Creates an Oracle PARALLEL hint.</summary>
+    /// <param name="Degree">Positive parallel degree.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function Parallel(Degree: Integer): IOracleHint; static;
+    /// <summary>Creates an Oracle LEADING hint.</summary>
+    /// <param name="Relations">Nonempty list of table names or aliases.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function Leading(const Relations: array of string): IOracleHint; static;
+    /// <summary>Creates an Oracle USE_HASH hint.</summary>
+    /// <param name="Relations">Nonempty list of table names or aliases.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function UseHash(const Relations: array of string): IOracleHint; static;
+    /// <summary>Creates an Oracle USE_NL hint.</summary>
+    /// <param name="Relations">Nonempty list of table names or aliases.</param>
+    /// <returns>An optimizer hint for OptimizerHints.</returns>
+    class function UseNL(const Relations: array of string): IOracleHint; static;
+  end;
+
   /// <summary>
   /// Oracle SQL syntax compiler. Inherited Create returns a reference-counted ICompiler for this dialect.
   /// Compilation does not select a provider, connect, or execute SQL; server and driver capabilities still
@@ -13,6 +54,9 @@ type
   /// </summary>
   TOracleCompiler = class(TCompiler)
   protected
+    function HintComment(Query: IQuery): string;
+    function SelectPrefix(Context: TCompileContext; Query: IQuery): string; override;
+    function CompileWrite(Context: TCompileContext; Query: IQuery): string; override;
     constructor CreateInstance; override;
     function CompileLimit(Context: TCompileContext; Query: IQuery)
       : string; override;
@@ -33,6 +77,131 @@ type
 implementation
 
 uses System.StrUtils, System.TypInfo;
+
+type
+  TOptimizerHint = class(TInterfacedObject, IOracleHint)
+  private
+    FText: string;
+  public
+    constructor Create(const Text: string);
+  end;
+
+constructor TOptimizerHint.Create(const Text: string);
+begin
+  inherited Create;
+  FText := Text;
+end;
+
+function Identifier(const Name: string): string;
+begin
+  if Name.Trim.IsEmpty or (Name = '*') or Name.Contains('/*') or
+    Name.Contains('*/') or Name.Contains(#0) then
+    raise EQueryException.Create('Invalid Oracle hint identifier');
+  Result := '"' + Name.Replace('"', '""') + '"';
+end;
+
+function Positive(Value: Integer): string;
+begin
+  if Value < 1 then
+    raise EQueryException.Create('Oracle hint argument must be positive');
+  Result := IntToStr(Value);
+end;
+
+function RelationList(const Relations: array of string): string;
+var
+  Name: string;
+begin
+  if Length(Relations) = 0 then
+    raise EQueryException.Create('An Oracle hint requires at least one relation');
+  Result := '';
+  for Name in Relations do
+  begin
+    if Result <> '' then
+      Result := Result + ' ';
+    Result := Result + Identifier(Name);
+  end;
+end;
+
+class function TOracleHint.AllRows: IOracleHint;
+begin
+  Result := TOptimizerHint.Create('ALL_ROWS');
+end;
+
+class function TOracleHint.FirstRows(Count: Integer): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('FIRST_ROWS(' + Positive(Count) + ')');
+end;
+
+class function TOracleHint.Full(const Relation: string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('FULL(' + Identifier(Relation) + ')');
+end;
+
+class function TOracleHint.Index(const Relation, IndexName: string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('INDEX(' + Identifier(Relation) + ' ' + Identifier(IndexName) + ')');
+end;
+
+class function TOracleHint.NoIndex(const Relation, IndexName: string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('NO_INDEX(' + Identifier(Relation) + ' ' + Identifier(IndexName) + ')');
+end;
+
+class function TOracleHint.Parallel(Degree: Integer): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('PARALLEL(' + Positive(Degree) + ')');
+end;
+
+class function TOracleHint.Leading(const Relations: array of string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('LEADING(' + RelationList(Relations) + ')');
+end;
+
+class function TOracleHint.UseHash(const Relations: array of string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('USE_HASH(' + RelationList(Relations) + ')');
+end;
+
+class function TOracleHint.UseNL(const Relations: array of string): IOracleHint;
+begin
+  Result := TOptimizerHint.Create('USE_NL(' + RelationList(Relations) + ')');
+end;
+
+function TOracleCompiler.HintComment(Query: IQuery): string;
+var
+  Hint: TClause;
+  Item: IOracleHint;
+begin
+  Result := '';
+  for Hint in Query.GetComponents('optimizerHint', EngineCode) do
+  begin
+    if Result = '' then
+      Result := ' /*+';
+    if Hint.Value.IsEmpty then
+      Result := Result + ' ' + Hint.Name
+    else
+    begin
+      Item := Hint.Value.AsType<IOracleHint>;
+      if not (Item is TOptimizerHint) then
+        raise EQueryException.Create('Expected a typed Oracle optimizer hint');
+      Result := Result + ' ' + (Item as TOptimizerHint).FText;
+    end;
+  end;
+  if Result <> '' then
+    Result := Result + ' */';
+end;
+
+function TOracleCompiler.SelectPrefix(Context: TCompileContext; Query: IQuery): string;
+begin
+  Result := inherited SelectPrefix(Context, Query);
+  Insert(HintComment(Query), Result, Length('SELECT') + 1);
+end;
+
+function TOracleCompiler.CompileWrite(Context: TCompileContext; Query: IQuery): string;
+begin
+  Result := inherited CompileWrite(Context, Query);
+  Insert(HintComment(Query), Result, Pos(' ', Result));
+end;
 
 constructor TOracleCompiler.CreateInstance;
 begin
